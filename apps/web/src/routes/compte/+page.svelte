@@ -1,7 +1,6 @@
 <script lang="ts">
   import PasswordForm from '#lib/components/auth/PasswordForm.svelte';
   import LayoutPicker from '#lib/components/LayoutPicker.svelte';
-  import ThemePicker from '#lib/components/ThemePicker.svelte';
   import { readLayout, saveLayout, type LayoutId } from '#lib/layout.ts';
   import { changePassword } from '#lib/api.ts';
   import { session } from '#lib/auth/session.svelte.ts';
@@ -36,11 +35,8 @@
   {/if}
 
   <section class="panel">
-    <h2>Apparence</h2>
-    <p class="muted">Le thème et l’affichage sont mémorisés sur cet appareil.</p>
-    <ThemePicker />
-    <h3>Affichage de la journée</h3>
-    <p class="muted">Changeable aussi depuis la page d’un voyage.</p>
+    <h2>Affichage de la journée</h2>
+    <p class="muted">Mémorisé sur cet appareil, et changeable aussi depuis la page d’un voyage.</p>
     <LayoutPicker value={layout} onChange={changeLayout} />
   </section>
 

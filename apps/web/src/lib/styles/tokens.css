@@ -1,6 +1,6 @@
 /*
- * Tokens communs à tous les thèmes : polices, rayons, espacements. Les couleurs et les variables de
- * forme des composants sont définies par les fichiers de `themes/` (un fichier par thème).
+ * Tokens communs : polices, rayons, espacements. Les couleurs et les variables de forme des
+ * composants sont définies par le thème (`themes/carnet.css`, seul thème de l'application).
  */
 :root {
   /* Manrope pour les titres et le texte (police de la maquette de référence). */

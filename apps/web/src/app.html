@@ -9,19 +9,14 @@
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
     <title>MyTrips</title>
     <script>
-      // Thème mémorisé, appliqué avant le premier affichage (voir src/lib/theme.ts).
+      // Taille d'affichage mémorisée, appliquée avant le premier affichage (voir src/lib/scale.svelte.ts).
       try {
-        var theme = localStorage.getItem('mytrips.theme');
-        if (['pastel-light', 'pastel-dark', 'carnet'].indexOf(theme) >= 0) {
-          document.documentElement.setAttribute('data-theme', theme);
-        }
-        // Taille d'affichage mémorisée (voir src/lib/scale.svelte.ts).
         var scale = localStorage.getItem('mytrips.scale');
         if (scale === '80' || scale === '90') {
           document.documentElement.style.setProperty('--zoom', String(Number(scale) / 100));
         }
       } catch (e) {
-        // Stockage bloqué : thème automatique.
+        // Stockage bloqué : taille par défaut.
       }
     </script>
     %sveltekit.head%

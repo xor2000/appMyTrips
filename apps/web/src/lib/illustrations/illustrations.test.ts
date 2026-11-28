@@ -6,25 +6,11 @@ import { SCENES } from './scenes.ts';
 
 // Vitest ne charge pas le CSS (`?raw` donne une chaîne vide) et, sous jsdom, `import.meta.url`
 // n'est pas une adresse `file:` : lecture depuis le dossier du paquet (où tourne Vitest).
-const theme = (name: string) => readFileSync(`src/lib/styles/themes/${name}.css`, 'utf8');
-const pastel = theme('pastel');
-const carnet = theme('carnet');
+const carnet = readFileSync('src/lib/styles/themes/carnet.css', 'utf8');
 
 /** Variables `--illu-*` définies dans un bloc CSS. */
 const definedIn = (css: string) =>
   new Set([...css.matchAll(/(--illu-[a-z0-9-]+)\s*:/g)].map((m) => m[1]));
-
-/** Blocs d'un thème : pastel clair, pastel sombre (système et forcé), carnet. */
-function themeBlocks() {
-  const dark = pastel.split("[data-theme='pastel-dark']");
-  const media = pastel.split('@media (prefers-color-scheme: dark)');
-  return {
-    'pastel clair': media[0] ?? '',
-    'pastel sombre (système)': (media[1] ?? '').split("[data-theme='pastel-dark']")[0] ?? '',
-    'pastel sombre': dark[1] ?? '',
-    carnet,
-  };
-}
 
 const all = Object.entries({ ...SCENES, ...prefixed(PICTOS) });
 function prefixed(record: Record<string, string>) {
@@ -59,14 +45,12 @@ describe('illustrations', () => {
     }
   });
 
-  it('chaque variable utilisée est définie dans chaque thème', () => {
+  it('chaque variable utilisée est définie dans le thème', () => {
     const used = new Set(
       all.flatMap(([, svg]) => [...svg.matchAll(/var\((--illu-[a-z0-9-]+)\)/g)].map((m) => m[1])),
     );
     expect(used.size).toBeGreaterThan(0);
-    for (const [theme, css] of Object.entries(themeBlocks())) {
-      const defined = definedIn(css);
-      for (const name of used) expect(defined.has(name), `${name} dans ${theme}`).toBe(true);
-    }
+    const defined = definedIn(carnet);
+    for (const name of used) expect(defined.has(name), name).toBe(true);
   });
 });
