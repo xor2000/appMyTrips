@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { clickMapAt } from './map-helpers';
-import { addPlaceViaMap } from './place-helpers';
+import { addPlaceViaMap, chooseMockPlaceByCoords } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -111,8 +111,7 @@ test('une idée se place dans un jour (onglet), et une étape retourne aux idée
   await page.getByRole('tab', { name: 'Tout le voyage' }).click();
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Orsay');
-  await dialog.getByRole('button', { name: /Musée d’Orsay/ }).click();
+  await chooseMockPlaceByCoords(dialog, 'Orsay');
   await page
     .getByRole('dialog', { name: 'Nouveau lieu' })
     .getByRole('button', { name: 'Ajouter', exact: true })
@@ -145,8 +144,7 @@ test('une idée apparaît sur la carte, sans numéro ni trajet', async ({ page }
   await page.getByRole('tab', { name: 'Tout le voyage' }).click();
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Orsay');
-  await dialog.getByRole('button', { name: /Musée d’Orsay/ }).click();
+  await chooseMockPlaceByCoords(dialog, 'Orsay');
   await page
     .getByRole('dialog', { name: 'Nouveau lieu' })
     .getByRole('button', { name: 'Ajouter', exact: true })

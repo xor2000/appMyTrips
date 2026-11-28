@@ -12,6 +12,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     canEdit: true,
     highlighted: null,
     onAddGroup: vi.fn(),
+    onImport: vi.fn(),
     onEdit: vi.fn(),
     onContextMenu: vi.fn(),
     onDrop: vi.fn(),
@@ -75,8 +76,20 @@ describe('IdeasPanel', () => {
     expect(props.onAddGroup).toHaveBeenCalled();
   });
 
-  it('en lecture seule, pas de bouton « Nouveau dossier d’idées »', () => {
+  it('bouton icône « Importer depuis Google My Maps » à côté du nouveau dossier', async () => {
+    const props = setup();
+    const button = screen.getByRole('button', { name: 'Importer depuis Google My Maps' });
+    expect(button.textContent?.trim()).toBe('');
+    expect(button.nextElementSibling).toBe(
+      screen.getByRole('button', { name: 'Nouveau dossier d’idées' }),
+    );
+    await fireEvent.click(button);
+    expect(props.onImport).toHaveBeenCalled();
+  });
+
+  it('en lecture seule, ni nouveau dossier ni import', () => {
     setup({ canEdit: false });
     expect(screen.queryByRole('button', { name: 'Nouveau dossier d’idées' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Importer depuis Google My Maps' })).toBeNull();
   });
 });

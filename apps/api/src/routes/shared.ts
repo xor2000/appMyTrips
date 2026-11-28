@@ -82,3 +82,29 @@ export function requireVersion(c: Context): number | Response {
   const expected = expectedVersion(c);
   return expected === null ? c.json({ error: 'version_required' }, 428) : expected;
 }
+
+const utf8 = new TextEncoder();
+
+/**
+ * Découpe des éléments en tableaux JSON de `maxBytes` octets UTF-8 au plus chacun (un élément
+ * plus gros forme son propre lot). Sert aux insertions par `json_each` : D1 refuse une valeur liée
+ * de plus de 2 Mo.
+ */
+export function jsonChunks(items: unknown[], maxBytes: number): string[] {
+  const chunks: string[] = [];
+  let parts: string[] = [];
+  let size = 2;
+  for (const item of items) {
+    const json = JSON.stringify(item);
+    const bytes = utf8.encode(json).length + 1;
+    if (parts.length > 0 && size + bytes > maxBytes) {
+      chunks.push(`[${parts.join(',')}]`);
+      parts = [];
+      size = 2;
+    }
+    parts.push(json);
+    size += bytes;
+  }
+  if (parts.length > 0) chunks.push(`[${parts.join(',')}]`);
+  return chunks;
+}

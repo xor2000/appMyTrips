@@ -2,6 +2,7 @@ import type {
   BatchOp,
   GpxData,
   Bbox,
+  IdeasImportInput,
   Me,
   DayPatch,
   LegCreate,
@@ -299,6 +300,16 @@ export function createStep(
   fetcher: Fetcher = fetch,
 ): Promise<TripSnapshot> {
   return request(fetcher, `/api/trips/${tripId}/steps`, versioned(version, 'POST', step));
+}
+
+/** Import groupé de lieux (Google My Maps) dans les idées, en une seule écriture. */
+export function importIdeas(
+  tripId: string,
+  version: number,
+  payload: IdeasImportInput,
+  fetcher: Fetcher = fetch,
+): Promise<TripSnapshot> {
+  return request(fetcher, `/api/trips/${tripId}/steps/import`, versioned(version, 'POST', payload));
 }
 
 export function updateStep(

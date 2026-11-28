@@ -25,3 +25,4 @@ export * from './schedule/batch';
 export * from './gpx/gpx';
 export * from './offline/tiles';
 export * from './auth/schemas';
+export * from './import/mymaps';

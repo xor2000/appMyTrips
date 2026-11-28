@@ -2,67 +2,9 @@
 // réponses déterministes, sans dépendre des services réels. Ils sont appelés par le Worker, pas
 // par le navigateur.
 import { createServer } from 'node:http';
+import { PLACES, placeAt } from './mock-places.mjs';
 
 const PORT = Number(process.env.MOCK_SERVICES_PORT ?? 8798);
-
-const PLACES = [
-  {
-    name: 'Musée du Louvre',
-    key: 'tourism',
-    value: 'museum',
-    lng: 2.3376,
-    lat: 48.8606,
-    city: 'Paris',
-  },
-  {
-    name: 'Musée d’Orsay',
-    key: 'tourism',
-    value: 'museum',
-    lng: 2.3266,
-    lat: 48.86,
-    city: 'Paris',
-  },
-  {
-    name: 'Tour Eiffel',
-    key: 'tourism',
-    value: 'attraction',
-    lng: 2.2945,
-    lat: 48.8584,
-    city: 'Paris',
-  },
-  {
-    name: 'Notre-Dame de Paris',
-    key: 'historic',
-    value: 'cathedral',
-    lng: 2.3499,
-    lat: 48.853,
-    city: 'Paris',
-  },
-  {
-    name: 'Le Comptoir',
-    key: 'amenity',
-    value: 'restaurant',
-    lng: 2.339,
-    lat: 48.852,
-    city: 'Paris',
-  },
-  {
-    name: 'Hôtel des Arts',
-    key: 'tourism',
-    value: 'hotel',
-    lng: 2.343,
-    lat: 48.865,
-    city: 'Paris',
-  },
-  {
-    name: 'Aéroport de Marseille',
-    key: 'aeroway',
-    value: 'aerodrome',
-    lng: 5.2214,
-    lat: 43.4393,
-    city: 'Marignane',
-  },
-];
 
 const norm = (s) =>
   s
@@ -216,6 +158,16 @@ createServer(async (req, res) => {
   if (url.pathname === '/reverse') {
     const lat = Number(url.searchParams.get('lat'));
     const lng = Number(url.searchParams.get('lon'));
+    // Coordonnées d'un lieu connu : ce lieu (les e2e ajoutent ainsi un lieu par ses coordonnées).
+    const known = placeAt(lat, lng);
+    if (known) {
+      return res.end(
+        JSON.stringify({
+          type: 'FeatureCollection',
+          features: [feature(known, PLACES.indexOf(known))],
+        }),
+      );
+    }
     const p = { name: 'Lieu sur la carte', key: 'place', value: 'square', lat, lng, city: 'Paris' };
     return res.end(JSON.stringify({ type: 'FeatureCollection', features: [feature(p, 99)] }));
   }
