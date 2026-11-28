@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Stay, Step } from '../step/schemas';
 import type { Leg } from '../leg/schemas';
+import type { Zone } from '../zone/zone';
 import { IllustrationId } from '../illustration/illustration';
 import { toDayNumber } from './days';
 
@@ -165,4 +166,6 @@ export interface TripSnapshot {
   steps: Step[];
   stays: Stay[];
   legs: Leg[];
+  /** Zones dessinées sur la carte (voyage entier). */
+  zones: Zone[];
 }

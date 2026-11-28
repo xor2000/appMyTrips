@@ -13,6 +13,8 @@ import type {
   Role,
   StayCreate,
   StayPatch,
+  ZoneCreate,
+  ZonePatch,
   StepCreate,
   StepPatch,
   TripCreate,
@@ -40,6 +42,7 @@ const MESSAGES: Record<string, string> = {
   geocoder_unavailable: 'La recherche de lieux est indisponible pour le moment.',
   zoom_too_low: 'Zoomez pour explorer.',
   area_too_large: 'Zone trop grande : zoomez pour explorer.',
+  too_many_zones: 'Ce voyage a déjà 100 zones : supprimez-en une avant d’en tracer une autre.',
   poi_unavailable: 'La découverte de lieux est indisponible pour le moment. Réessayez plus tard.',
   wiki_unavailable: 'Wikipédia ne répond pas pour le moment.',
   no_route: 'Aucun itinéraire trouvé : indiquez la durée à la main.',
@@ -372,6 +375,38 @@ export function deleteStay(
   fetcher: Fetcher = fetch,
 ): Promise<TripSnapshot> {
   return request(fetcher, `/api/trips/${tripId}/stays/${stayId}`, versioned(version, 'DELETE'));
+}
+
+export function createZone(
+  tripId: string,
+  version: number,
+  zone: z.input<typeof ZoneCreate>,
+  fetcher: Fetcher = fetch,
+): Promise<TripSnapshot> {
+  return request(fetcher, `/api/trips/${tripId}/zones`, versioned(version, 'POST', zone));
+}
+
+export function updateZone(
+  tripId: string,
+  zoneId: string,
+  version: number,
+  patch: ZonePatch,
+  fetcher: Fetcher = fetch,
+): Promise<TripSnapshot> {
+  return request(
+    fetcher,
+    `/api/trips/${tripId}/zones/${zoneId}`,
+    versioned(version, 'PATCH', patch),
+  );
+}
+
+export function deleteZone(
+  tripId: string,
+  zoneId: string,
+  version: number,
+  fetcher: Fetcher = fetch,
+): Promise<TripSnapshot> {
+  return request(fetcher, `/api/trips/${tripId}/zones/${zoneId}`, versioned(version, 'DELETE'));
 }
 
 /** Recherche de lieux (Photon via l'API), biaisée vers `near` (centre de la carte). */

@@ -24,6 +24,7 @@ import { registerBatchRoute } from './batch';
 import { registerInvitationRoutes } from './invitations';
 import { dayBoundsOk, invalidDayBoundsBody, planDayUpdate } from './plans';
 import { registerStepRoutes } from './steps';
+import { registerZoneRoutes } from './zones';
 
 function invalidDayBounds(c: Context) {
   return c.json(invalidDayBoundsBody, 400);
@@ -167,6 +168,7 @@ trips.delete('/:id', access('owner'), async (c) => {
     db.prepare('DELETE FROM legs WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM steps WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM stays WHERE trip_id = ?').bind(id),
+    db.prepare('DELETE FROM zones WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM days WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM trip_members WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM trips WHERE id = ?').bind(id),
@@ -223,5 +225,6 @@ trips.delete('/:id/members/:email', access('owner'), async (c) => {
 });
 
 registerStepRoutes(trips);
+registerZoneRoutes(trips);
 registerInvitationRoutes(trips);
 registerBatchRoute(trips);
