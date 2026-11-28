@@ -16,6 +16,8 @@ export interface MapTestWindow {
   __mapZonesForTests?: () => { id: string; color: string; opacity: number }[];
   /** Zone en cours de tracé ou de modification : nombre de sommets, ou null. */
   __mapZoneDraftForTests?: () => { vertices: number } | null;
+  /** Présence d'une couche dans le style courant (ex. calque `hiking`). */
+  __mapHasLayerForTests?: (id: string) => boolean;
 }
 
 /** Position à l'écran d'un point géographique de la carte (zoom CSS compris). */

@@ -37,7 +37,10 @@
   } from '#lib/map/pois.ts';
   import { loadStepIconImage, POI_ICON_PIXEL_RATIO, stepIconSvg } from '#lib/map/poiIcons.ts';
   import {
+    HIKING_LAYER,
+    HIKING_SOURCE,
     missingImageResolver,
+    overlayBeforeId,
     styleFor,
     transformFor,
     type MapStyleId,
@@ -189,6 +192,8 @@
   let MarkerClass: typeof Marker | undefined;
   let LngLatBoundsClass: typeof import('maplibre-gl').LngLatBounds | undefined;
   let styleId = $state<MapStyleId>('plan');
+  /** Calque des sentiers de randonnée (Waymarked Trails), par-dessus le fond. */
+  let hiking = $state(false);
   // Cache des marqueurs MapLibre, volontairement non réactif (mis à jour par les effets).
   // `el` est positionné par MapLibre ; `pin`, à l'intérieur, porte le visuel (et la mise en évidence).
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -269,6 +274,7 @@
       // Un changement de fond (setStyle) efface les sources : on remet les zones, les tracés, les
       // lieux et la zone en cours (dans cet ordre : les zones restent dessous).
       m.on('style.load', () => {
+        syncHiking(m);
         syncZones(m);
         syncLines(m);
         syncPois(m);
@@ -365,6 +371,7 @@
       delete testWindow.__mapZoomForTests;
       delete testWindow.__mapZonesForTests;
       delete testWindow.__mapZoneDraftForTests;
+      delete testWindow.__mapHasLayerForTests;
     };
   });
 
@@ -1051,6 +1058,7 @@
       __mapZoomForTests?: () => number;
       __mapZonesForTests?: () => { id: string; color: string; opacity: number }[];
       __mapZoneDraftForTests?: () => { vertices: number } | null;
+      __mapHasLayerForTests?: (id: string) => boolean;
     };
     testWindow.__mapPoisForTests = () => {
       if (!m.getLayer(POI_LAYER)) return [];
@@ -1096,6 +1104,7 @@
       return [...seen.values()];
     };
     testWindow.__mapZoneDraftForTests = () => (zoneTool ? { vertices: draftPoints.length } : null);
+    testWindow.__mapHasLayerForTests = (id) => m.getLayer(id) !== undefined;
   }
 
   // Mise en évidence du point survolé. `highlighted` est lu hors de la boucle : sans marqueur au
@@ -1134,6 +1143,37 @@
     // sans émettre `style.load`, et les tracés et lieux ajoutés par l'appli seraient perdus.
     map?.setStyle(styleFor(id), { diff: false, transformStyle: transformFor(id) });
   }
+
+  /**
+   * Ajoute ou retire le calque des sentiers. Appelé à chaque `style.load` (un changement de fond
+   * l'efface) et au changement de la case : inséré sous les couches de l'appli.
+   */
+  function syncHiking(m: MapLibreMap) {
+    const present = m.getLayer(HIKING_LAYER.id) !== undefined;
+    if (hiking && !present) {
+      if (!m.getSource(HIKING_LAYER.source)) m.addSource(HIKING_LAYER.source, { ...HIKING_SOURCE });
+      const before = overlayBeforeId(m.getStyle().layers, [
+        ZONE_SOURCE,
+        'legs',
+        POI_SOURCE,
+        DRAFT_SOURCE,
+      ]);
+      m.addLayer({ ...HIKING_LAYER, paint: { ...HIKING_LAYER.paint } }, before);
+    } else if (!hiking && present) {
+      m.removeLayer(HIKING_LAYER.id);
+      if (m.getSource(HIKING_LAYER.source)) m.removeSource(HIKING_LAYER.source);
+    }
+  }
+
+  function setHiking(shown: boolean) {
+    hiking = shown;
+    if (!map) return;
+    try {
+      syncHiking(map);
+    } catch {
+      // Style pas encore chargé (« Style is not done loading ») : `style.load` posera le calque.
+    }
+  }
 </script>
 
 <!-- data-leg-lines et data-leg-colors : nombre et couleurs des tracés (le canevas WebGL n'est pas
@@ -1156,6 +1196,7 @@
   class:busy={placing !== null || zoneTool !== null}
   data-testid="trip-map"
   data-leg-lines={lines.length}
+  data-hiking={hiking}
   data-leg-colors={lines.map((l) => l.color).join(' ')}
 >
   <div class="map" bind:this={container}></div>
@@ -1233,7 +1274,7 @@
   {/if}
   <!-- Fond de carte en bas à droite, au-dessus du zoom, comme sur la maquette de référence. -->
   <div class="basemap">
-    <BasemapPicker value={styleId} onSelect={selectStyle} />
+    <BasemapPicker value={styleId} onSelect={selectStyle} {hiking} onHikingChange={setHiking} />
   </div>
 </div>
 

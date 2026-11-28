@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import type { MapTestWindow } from './map-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -88,4 +89,52 @@ test('fond de carte : liste qui s’ouvre en bas à droite, satellite chargé, r
 
   await choose('Plan');
   expect(await checked()).toBe('Plan');
+});
+
+test('calque des sentiers de randonnée : affiché par-dessus le fond, puis retiré', async ({
+  page,
+  context,
+}) => {
+  await context.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().includes('/styles/')
+      ? route.fulfill({ json: EMPTY_STYLE })
+      : route.abort(),
+  );
+  await context.route('https://*.tile.opentopomap.org/**', (route) => route.abort());
+  let hikingTiles = 0;
+  await context.route('https://tile.waymarkedtrails.org/**', (route) => {
+    hikingTiles += 1;
+    return route.abort();
+  });
+
+  const name = uniqueName('Randonnée');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Nouveau voyage' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouveau voyage' });
+  await dialog.getByLabel('Nom du voyage').fill(name);
+  await dialog.getByLabel('Du', { exact: true }).fill('2026-07-10');
+  await dialog.getByLabel('Au', { exact: true }).fill('2026-07-12');
+  await dialog.getByRole('button', { name: 'Créer le voyage' }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+
+  const hasLayer = (id: string) =>
+    page.evaluate((layer) => (window as MapTestWindow).__mapHasLayerForTests?.(layer), id);
+  const map = page.getByTestId('trip-map');
+  await expect(map).toHaveAttribute('data-hiking', 'false');
+  await map.getByRole('button', { name: 'Fond de carte' }).click();
+  const box = page.getByRole('menuitemcheckbox', { name: 'Sentiers de randonnée' });
+  await box.click();
+  await expect(box).toHaveAttribute('aria-checked', 'true');
+  await expect(map).toHaveAttribute('data-hiking', 'true');
+  await expect.poll(() => hikingTiles).toBeGreaterThan(0);
+
+  // Le calque survit à un changement de fond.
+  await page.getByRole('menuitemradio', { name: 'Topo', exact: true }).click();
+  await expect(map).toHaveAttribute('data-hiking', 'true');
+  await expect.poll(() => hasLayer('hiking')).toBe(true);
+
+  await map.getByRole('button', { name: 'Fond de carte' }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Sentiers de randonnée' }).click();
+  await expect(map).toHaveAttribute('data-hiking', 'false');
+  await expect.poll(() => hasLayer('hiking')).toBe(false);
 });

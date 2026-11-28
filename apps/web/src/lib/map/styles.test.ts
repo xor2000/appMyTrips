@@ -2,7 +2,10 @@ import type { StyleSpecification } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import {
   guardMissingNumbers,
+  HIKING_LAYER,
+  HIKING_SOURCE,
   missingImageResolver,
+  overlayBeforeId,
   OSMFR_STYLE,
   PLAN_STYLE_URL,
   styleFor,
@@ -260,5 +263,34 @@ describe('styleFor et transformFor', () => {
     expect(source.attribution).toContain('openstreetmap.org/copyright');
     expect(source.attribution).toContain('OSM France');
     expect(OSMFR_STYLE.layers).toEqual([{ id: 'osmfr', type: 'raster', source: 'osmfr' }]);
+  });
+});
+
+describe('sentiers de randonnée', () => {
+  it('tuiles transparentes de Waymarked Trails, attribution obligatoire', () => {
+    expect(HIKING_SOURCE.type).toBe('raster');
+    expect(HIKING_SOURCE.tiles).toEqual([
+      'https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png',
+    ]);
+    expect(HIKING_SOURCE.maxzoom).toBe(18);
+    expect(HIKING_SOURCE.attribution).toContain('waymarkedtrails.org');
+    expect(HIKING_SOURCE.attribution).toContain('openstreetmap.org/copyright');
+    expect(HIKING_LAYER).toMatchObject({ id: 'hiking', type: 'raster', source: 'hiking' });
+  });
+
+  it('se place sous la première couche de l’appli (zones, tracés, lieux)', () => {
+    const layers = [
+      { id: 'fond', source: 'openmaptiles' },
+      { id: 'libelles', source: 'openmaptiles' },
+      { id: 'zones-fill', source: 'zones' },
+      { id: 'legs', source: 'legs' },
+    ];
+    expect(overlayBeforeId(layers, ['legs', 'zones'])).toBe('zones-fill');
+  });
+
+  it('sans couche de l’appli : tout en haut', () => {
+    expect(overlayBeforeId([{ id: 'fond' }, { id: 'osmfr', source: 'osmfr' }], ['legs'])).toBe(
+      undefined,
+    );
   });
 });

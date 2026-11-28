@@ -9,9 +9,13 @@
     value: MapStyleId;
     /** Appelé quand l'utilisateur choisit un autre fond. */
     onSelect: (id: MapStyleId) => void;
+    /** Calque des sentiers de randonnée affiché. */
+    hiking: boolean;
+    /** Appelé quand l'utilisateur affiche ou masque le calque des sentiers. */
+    onHikingChange: (shown: boolean) => void;
   }
 
-  let { value, onSelect }: Props = $props();
+  let { value, onSelect, hiking, onHikingChange }: Props = $props();
 
   const OPTIONS: { id: MapStyleId; label: string }[] = [
     { id: 'plan', label: 'Plan' },
@@ -26,7 +30,7 @@
   let menu: HTMLElement | undefined = $state();
 
   function items(): HTMLElement[] {
-    return menu ? [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')] : [];
+    return menu ? [...menu.querySelectorAll<HTMLElement>('[role^="menuitem"]')] : [];
   }
 
   async function show() {
@@ -107,6 +111,18 @@
           {#if value === option.id}<Check size={15} aria-hidden="true" />{/if}
         </button>
       {/each}
+      <div class="sep" role="separator"></div>
+      <!-- Calque : le menu reste ouvert, on peut aussi changer de fond. -->
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={hiking}
+        tabindex="-1"
+        onclick={() => onHikingChange(!hiking)}
+      >
+        <span>Sentiers de randonnée</span>
+        {#if hiking}<Check size={15} aria-hidden="true" />{/if}
+      </button>
     </div>
   {/if}
   <button
@@ -185,6 +201,12 @@
   .menu button:focus-visible {
     background: var(--surface-2);
     outline: none;
+  }
+
+  .sep {
+    height: 1px;
+    margin: 3px 4px;
+    background: var(--line);
   }
 
   .menu button[aria-checked='true'] {
