@@ -105,7 +105,7 @@
     /** « Préparer hors ligne » dans les outils de la carte (absent si non fourni). */
     onOffline?: () => void;
     /**
-     * Outil « Lieu » (icône et libellé de la maquette de référence) : ouvre l'ajout d'un lieu par
+     * Outil « Ajouter un lieu » (icône et libellé de la maquette de référence) : ouvre l'ajout d'un lieu par
      * recherche, clic sur la carte ou coordonnées ; absent si non fourni (lecture seule).
      */
     onAddPlace?: () => void;
@@ -135,7 +135,7 @@
     } | null;
     /** Zones du voyage (polygones), dessinées sous les tracés, les lieux et les marqueurs. */
     zones?: Zone[];
-    /** Outil « Zone » (à côté de « Lieu ») : lance le tracé ; absent si non fourni (lecture seule). */
+    /** Outil « Zone » (à côté de « Ajouter un lieu ») : lance le tracé ; absent si non fourni (lecture seule). */
     onAddZone?: () => void;
     /**
      * Tracé ou modification de forme en cours : bandeau, sommets ; les clics sur les marqueurs,
@@ -1238,19 +1238,9 @@
     </div>
   {/if}
   {#if (onAddPlace || onAddZone || onToggleExplore || onToggleSearch || onOffline) && !zoneTool}
-    <!-- Outils regroupés dans une seule pilule en haut à gauche : Lieu, Zone, Explorer la zone,
-         Rechercher, puis Préparer hors ligne. -->
+    <!-- Outils regroupés dans une seule pilule en haut à gauche : Explorer la zone, Rechercher un
+         lieu, Ajouter un lieu, Zone, puis Préparer hors ligne. -->
     <div class="tools">
-      {#if onAddPlace && !placing}
-        <button type="button" class="tool" onclick={onAddPlace}>
-          <MapPin size={15} />Lieu
-        </button>
-      {/if}
-      {#if onAddZone && !placing}
-        <button type="button" class="tool" onclick={onAddZone}>
-          <Pentagon size={15} />Zone
-        </button>
-      {/if}
       {#if onToggleExplore}
         <button type="button" class="tool" aria-pressed={exploring} onclick={onToggleExplore}>
           <Compass size={15} />Explorer la zone
@@ -1258,7 +1248,17 @@
       {/if}
       {#if onToggleSearch}
         <button type="button" class="tool" aria-pressed={searching} onclick={onToggleSearch}>
-          <Search size={15} />Rechercher
+          <Search size={15} />Rechercher un lieu
+        </button>
+      {/if}
+      {#if onAddPlace && !placing}
+        <button type="button" class="tool" onclick={onAddPlace}>
+          <MapPin size={15} />Ajouter un lieu
+        </button>
+      {/if}
+      {#if onAddZone && !placing}
+        <button type="button" class="tool" onclick={onAddZone}>
+          <Pentagon size={15} />Zone
         </button>
       {/if}
       {#if onOffline}
@@ -1333,7 +1333,11 @@
     position: absolute;
     top: 14px;
     left: calc(14px + var(--map-tools-inset, 0px));
+    /* Libellés longs : sur une carte étroite, la pilule passe sur deux lignes. */
+    max-width: calc(100% - 28px - var(--map-tools-inset, 0px));
+    box-sizing: border-box;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1);
     padding: 5px;

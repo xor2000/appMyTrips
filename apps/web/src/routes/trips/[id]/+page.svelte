@@ -138,6 +138,8 @@
   import LayoutSwitch from '#lib/components/LayoutSwitch.svelte';
   import { readLayout, saveLayout, type LayoutId } from '#lib/layout.ts';
   import DaySummary from '#lib/components/schedule/DaySummary.svelte';
+  import DensitySwitch from '#lib/components/schedule/DensitySwitch.svelte';
+  import { readDensity, saveDensity, type DensityId } from '#lib/density.ts';
   import ReorganizePanel from '#lib/components/schedule/ReorganizePanel.svelte';
 
   let snapshot = $state<TripSnapshot | null>(null);
@@ -154,6 +156,14 @@
     layout = id;
     saveLayout(id);
   }
+
+  /** Taille des lieux des jours (normale ou compacte, comme les idées), mémorisée par appareil. */
+  let density = $state<DensityId>(readDensity());
+
+  function changeDensity(id: DensityId) {
+    density = id;
+    saveDensity(id);
+  }
   let editing = $state(false);
   let sharing = $state(false);
   /** Suppression du voyage en attente de confirmation (depuis ses paramètres). */
@@ -161,7 +171,7 @@
   /** Modification de période en attente de confirmation (jours non vides à supprimer). */
   let pendingPeriod = $state<{ values: TripFormValues; dates: string[] } | null>(null);
   /**
-   * Fenêtre d'ajout ouverte : choix d'un nouveau lieu (bouton « Lieu » de la carte), dossier
+   * Fenêtre d'ajout ouverte : choix d'un nouveau lieu (bouton « Ajouter un lieu » de la carte), dossier
    * (jour de l'en-tête, ou idées) ou import Google My Maps (idées).
    */
   let adding = $state<
@@ -493,7 +503,7 @@
   /** La carte est affichée (pas en « Plein écran » sur la timeline) : choix d'un point possible. */
   const mapVisible = $derived(layout !== 'board' || boardMode === 'map');
 
-  /** Bouton « Lieu » de la carte : choix du lieu (sur la carte ou par coordonnées). */
+  /** Bouton « Ajouter un lieu » de la carte : choix du lieu (sur la carte ou par coordonnées). */
   function openNewPlace() {
     adding = { kind: 'place' };
   }
@@ -1423,7 +1433,11 @@
               selectedDay = d.id;
               reorganizing = true;
             }}
-          />
+          >
+            {#snippet aside()}
+              <DensitySwitch value={density} onChange={changeDensity} />
+            {/snippet}
+          </DaySummary>
         {/if}
         {#if d.notes}
           <p class="notes">{d.notes}</p>
@@ -1528,6 +1542,7 @@
                         onDrop={drop}
                         after={legAfter}
                         {times}
+                        dense={density === 'compact'}
                       />
                     </div>
                   </div>
@@ -1592,6 +1607,7 @@
                         onDrop={(id, target) => drop(id, { ...target, dayId: v.day.id })}
                         after={legAfter}
                         times={v.times}
+                        dense={density === 'compact'}
                       />
                     </div>
                   </div>

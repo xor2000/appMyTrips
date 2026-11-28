@@ -63,4 +63,27 @@ describe('GroupCard', () => {
     setup({ dense: true });
     expect(card().classList.contains('dense')).toBe(true);
   });
+
+  it('variante compacte d’un jour : garde début, fin et nombre d’étapes', () => {
+    const slot = (time: string) => ({ time, dayOffset: 0 });
+    setup({
+      dense: true,
+      times: new Map([
+        [
+          'g1',
+          {
+            key: 'g1',
+            kind: 'group',
+            start: slot('14:30'),
+            end: slot('17:00'),
+            timezone: 'Europe/Paris',
+            freeBeforeMin: 0,
+            issues: [],
+          },
+        ],
+      ]),
+    });
+    expect(screen.getByText('14:30 → 17:00')).toBeTruthy();
+    expect(screen.getByText('1 étape')).toBeTruthy();
+  });
 });

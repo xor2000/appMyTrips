@@ -25,7 +25,7 @@ export async function chooseMockPlaceByCoords(dialog: Locator, query: string) {
 }
 
 /**
- * Ajoute un lieu par le bouton « Lieu » de la carte : coordonnées du lieu factice (la fenêtre
+ * Ajoute un lieu par le bouton « Ajouter un lieu » de la carte : coordonnées du lieu factice (la fenêtre
  * n'a plus de recherche), puis la fenêtre « Nouveau lieu » complétée et validée. Par défaut, dans
  * le jour affiché ; `day` choisit un autre jour (1 pour J1) ou les idées.
  */
@@ -35,7 +35,7 @@ export async function addPlaceViaMap(
   result: string | RegExp,
   options: { day?: number | 'idées' } = {},
 ) {
-  await page.getByRole('button', { name: 'Lieu', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
   await chooseMockPlaceByCoords(dialog, query);
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });

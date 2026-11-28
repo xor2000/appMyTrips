@@ -95,4 +95,27 @@ describe('Timeline', () => {
       .find((c) => c.textContent?.includes('Aéroport'))!;
     expect(out.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
+
+  it('variante compacte : étapes et dossiers du jour au format des idées', () => {
+    const group = makeStep({
+      id: 'g1',
+      kind: 'group',
+      type: null,
+      name: 'Vieux-Port',
+      lat: null,
+      lng: null,
+    });
+    const child = makeStep({ id: 's2', parentId: 'g1', name: 'Fort Saint-Jean' });
+    const items = dayTimeline('2026-07-10', [makeStep(), group, child], []);
+    setup(items, { dense: true });
+    for (const card of screen.getAllByTestId('step-card')) {
+      expect(card.classList.contains('dense')).toBe(true);
+    }
+    expect(screen.getByTestId('group-card').classList.contains('dense')).toBe(true);
+  });
+
+  it('variante normale par défaut', () => {
+    setup(dayTimeline('2026-07-10', [makeStep()], []));
+    expect(screen.getByTestId('step-card').classList.contains('dense')).toBe(false);
+  });
 });

@@ -76,7 +76,7 @@ test('plein écran : ajouter depuis la carte dans un jour choisi, glisser d’un
 }) => {
   await createTrip(page);
   await page.getByRole('button', { name: 'Plein écran' }).click();
-  // Plus de boutons d'ajout dans les colonnes : le bouton « Lieu » de la carte, jour choisi.
+  // Plus de boutons d'ajout dans les colonnes : le bouton « Ajouter un lieu » de la carte, jour choisi.
   await page.getByRole('button', { name: 'Carte', exact: true }).click();
   await addPlaceViaMap(page, 'Louvre', 'Musée du Louvre', { day: 1 });
   await addPlaceViaMap(page, 'Orsay', 'Musée d’Orsay', { day: 2 });

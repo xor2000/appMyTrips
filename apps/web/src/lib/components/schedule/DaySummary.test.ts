@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import DaySummary from './DaySummary.svelte';
 
@@ -57,5 +58,15 @@ describe('DaySummary', () => {
     render(DaySummary, { props: { summary: quiet, canEdit: true, onReorganize: vi.fn() } });
     expect(screen.queryByText(/trajets? manquants?/)).toBeNull();
     expect(screen.queryByRole('status')).toBeNull();
+  });
+});
+
+describe('DaySummary : contenu sous la barre', () => {
+  it('affiche le contenu fourni juste sous la barre, à côté de la légende', () => {
+    const aside = createRawSnippet(() => ({ render: () => '<button>Compact</button>' }));
+    render(DaySummary, { props: { summary, canEdit: true, onReorganize: vi.fn(), aside } });
+    const row = screen.getByTestId('day-under-bar');
+    expect(row.contains(screen.getByTestId('day-legend'))).toBe(true);
+    expect(row.contains(screen.getByRole('button', { name: 'Compact' }))).toBe(true);
   });
 });

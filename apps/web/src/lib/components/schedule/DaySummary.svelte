@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { DaySummary } from '@mytrips/core';
+  import type { Snippet } from 'svelte';
   import TriangleAlert from 'lucide-svelte/icons/triangle-alert';
   import { formatDuration, plural } from '#lib/format.ts';
 
@@ -7,9 +8,11 @@
     summary: DaySummary;
     canEdit: boolean;
     onReorganize: () => void;
+    /** Contenu placé juste sous la barre, à droite de la légende (taille des lieux). */
+    aside?: Snippet;
   }
 
-  let { summary, canEdit, onReorganize }: Props = $props();
+  let { summary, canEdit, onReorganize, aside }: Props = $props();
 
   const total = $derived(
     Math.max(1, summary.onSiteMin + summary.travelMin + summary.freeMin + summary.overrunMin),
@@ -45,12 +48,19 @@
       ></span>
     {/each}
   </div>
-  <!-- Légende chiffrée (la barre porte déjà le même texte pour les lecteurs d'écran). -->
-  <p class="legend" data-testid="day-legend" aria-hidden="true">
-    {#each segments as s (s.key)}
-      <span class={`key ${s.key}`}>{s.label.toLowerCase()} {formatDuration(s.min)}</span>
-    {/each}
-  </p>
+{/if}
+{#if segments.length > 0 || aside}
+  <div class="under" data-testid="day-under-bar">
+    {#if segments.length > 0}
+      <!-- Légende chiffrée (la barre porte déjà le même texte pour les lecteurs d'écran). -->
+      <p class="legend" data-testid="day-legend" aria-hidden="true">
+        {#each segments as s (s.key)}
+          <span class={`key ${s.key}`}>{s.label.toLowerCase()} {formatDuration(s.min)}</span>
+        {/each}
+      </p>
+    {/if}
+    {@render aside?.()}
+  </div>
 {/if}
 
 {#if problems.length > 0}
@@ -77,7 +87,18 @@
     min-width: 4px;
   }
 
+  /* Légende à gauche, contenu ajouté (taille des lieux) à droite. */
+  .under {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
   .legend {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-1) var(--space-3);

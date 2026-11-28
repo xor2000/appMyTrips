@@ -75,7 +75,7 @@ test('préparer un voyage hors ligne, le consulter sans réseau, puis retrouver 
   await expect(page.getByTestId('step-card').filter({ hasText: 'Musée du Louvre' })).toContainText(
     '08:00 → 10:00',
   );
-  await expect(page.getByRole('button', { name: 'Lieu', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ajouter un lieu', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Paramètres du voyage' })).toHaveCount(0);
 
   // « / » rouvre ce voyage depuis la copie ; la liste de l'en-tête le propose, sans création.
@@ -92,5 +92,5 @@ test('préparer un voyage hors ligne, le consulter sans réseau, puis retrouver 
   await context.setOffline(false);
   await expect(page.getByRole('button', { name: 'Nouveau voyage' })).toBeVisible();
   await page.getByRole('tab', { name: /J1/ }).click();
-  await expect(page.getByRole('button', { name: 'Lieu', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ajouter un lieu', exact: true })).toBeVisible();
 });
