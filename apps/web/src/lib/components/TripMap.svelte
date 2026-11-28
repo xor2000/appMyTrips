@@ -8,10 +8,13 @@
     type Place,
     type Poi,
     type StepType,
+    type Zone,
+    ZONE_MAX_POINTS,
   } from '@mytrips/core';
   import CloudDownload from 'lucide-svelte/icons/cloud-download';
   import Compass from 'lucide-svelte/icons/compass';
   import MapPin from 'lucide-svelte/icons/map-pin';
+  import Pentagon from 'lucide-svelte/icons/pentagon';
   import Search from 'lucide-svelte/icons/search';
   import type { Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
   import type { MapView } from '#lib/api.ts';
@@ -39,6 +42,25 @@
     transformFor,
     type MapStyleId,
   } from '#lib/map/styles.ts';
+  import {
+    addDrawPoint,
+    closesRing,
+    DRAFT_MIDPOINT_LAYER,
+    DRAFT_SOURCE,
+    DRAFT_VERTEX_LAYER,
+    draftFeatureCollection,
+    draftLayers,
+    insertVertex,
+    moveVertex,
+    removeVertex,
+    VERTEX_TOLERANCE_PX,
+    ZONE_FILL_LAYER,
+    ZONE_SOURCE,
+    zoneFeatureCollection,
+    zoneLayers,
+    type LngLat,
+    type ZoneTool,
+  } from '#lib/map/zones.ts';
 
   interface Props {
     points?: MapPoint[];
@@ -108,6 +130,16 @@
       onPlace: (point: { lat: number; lng: number }) => void;
       onCancel: () => void;
     } | null;
+    /** Zones du voyage (polygones), dessinées sous les tracés, les lieux et les marqueurs. */
+    zones?: Zone[];
+    /** Outil « Zone » (à côté de « Lieu ») : lance le tracé ; absent si non fourni (lecture seule). */
+    onAddZone?: () => void;
+    /**
+     * Tracé ou modification de forme en cours : bandeau, sommets ; les clics sur les marqueurs,
+     * tracés et lieux n'ouvrent alors rien. Fin par `onZoneToolEnd` (sommets, ou null : abandon).
+     */
+    zoneTool?: ZoneTool | null;
+    onZoneToolEnd?: (points: LngLat[] | null) => void;
   }
 
   let {
@@ -135,7 +167,22 @@
     focus = null,
     onPopupClose = () => {},
     placing = null,
+    zones = [],
+    onAddZone,
+    zoneTool = null,
+    onZoneToolEnd = () => {},
   }: Props = $props();
+
+  /** Choix d'une position ou outil de zone en cours : les clics ne visent que cette action. */
+  const busy = () => placing !== null || zoneTool !== null;
+  /** Sommets de la zone en cours (tracé ou modification), dessinés par la source du brouillon. */
+  let draftPoints = $state.raw<LngLat[]>([]);
+  /** Position du curseur pendant un tracé (ligne vers le prochain sommet) ; non réactive. */
+  let draftCursor: LngLat | null = null;
+  /** Sommet glissé (modification de forme) ; non réactif. */
+  let dragIndex: number | null = null;
+  /** Zone dont la popup est ouverte (contour épaissi). */
+  let popupZone = $state<string | null>(null);
 
   let container: HTMLDivElement;
   let map = $state<MapLibreMap | undefined>();
@@ -206,7 +253,7 @@
         'bottom-left',
       );
       m.on('contextmenu', (e) => {
-        if (placing) return;
+        if (busy()) return;
         void openPlaceAt({ lat: e.lngLat.lat, lng: e.lngLat.lng });
       });
       m.on('movestart', () => clickSeq++);
@@ -219,11 +266,15 @@
       };
       m.on('load', emitView);
       m.on('moveend', emitView);
-      // Un changement de fond (setStyle) efface les sources : on remet les tracés et les lieux.
+      // Un changement de fond (setStyle) efface les sources : on remet les zones, les tracés, les
+      // lieux et la zone en cours (dans cet ordre : les zones restent dessous).
       m.on('style.load', () => {
+        syncZones(m);
         syncLines(m);
         syncPois(m);
+        syncDraft(m);
       });
+      registerZoneEvents(m);
       // Tracés de trajets : curseur et popup au clic (les tracés GPX, clé sans « > », n'en ont pas).
       for (const layer of ['legs', 'legs-dashed']) {
         m.on('mousemove', layer, (e) => {
@@ -232,7 +283,7 @@
         });
         m.on('mouseleave', layer, () => (m.getCanvas().style.cursor = ''));
         m.on('click', layer, (e) => {
-          if (placing) return;
+          if (busy()) return;
           const key = e.features?.[0]?.properties?.key;
           if (typeof key === 'string' && key.includes('>')) {
             openPopup({ kind: 'leg', key }, [e.lngLat.lng, e.lngLat.lat]);
@@ -250,13 +301,19 @@
         onHoverPoi(null);
       });
       m.on('click', (e) => {
+        if (zoneTool) {
+          zoneClick(m, [e.lngLat.lng, e.lngLat.lat]);
+          return;
+        }
         if (placing) {
           placing.onPlace({ lat: e.lngLat.lat, lng: e.lngLat.lng });
           return;
         }
         clickSeq++;
+        const zoneId = zoneAt(m, e.point);
+        const zoneLngLat: [number, number] = [e.lngLat.lng, e.lngLat.lat];
         if (!m.getLayer(POI_LAYER)) {
-          void openBasemapPoi(m, e.point);
+          void openBasemapPoiOrZone(m, e.point, zoneId, zoneLngLat);
           return;
         }
         const { x, y } = e.point;
@@ -286,7 +343,7 @@
           openPopup({ kind: 'poi', poi }, [poi.lng, poi.lat]);
           onPickPoi(poi);
         } else {
-          void openBasemapPoi(m, e.point);
+          void openBasemapPoiOrZone(m, e.point, zoneId, zoneLngLat);
         }
       });
       exposeForTests(m);
@@ -298,6 +355,7 @@
 
     return () => {
       disposed = true;
+      cancelAnimationFrame(draftFrame);
       observer?.disconnect();
       closePopup(false);
       map?.remove();
@@ -305,6 +363,8 @@
       delete testWindow.__mapPoisForTests;
       delete testWindow.__mapProjectForTests;
       delete testWindow.__mapZoomForTests;
+      delete testWindow.__mapZonesForTests;
+      delete testWindow.__mapZoneDraftForTests;
     };
   });
 
@@ -330,7 +390,7 @@
         el.addEventListener('mouseleave', () => onHover(null));
         el.addEventListener('click', (ev) => {
           ev.stopPropagation();
-          if (placing) return;
+          if (busy()) return;
           // Point à jour (nom, position) : `p` est celui de la création du marqueur.
           const current = points.find((x) => x.key === p.key) ?? p;
           openPopup({ kind: 'step', point: current }, [current.lng, current.lat]);
@@ -340,7 +400,7 @@
         el.addEventListener('contextmenu', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
-          if (placing) return;
+          if (busy()) return;
           const current = points.find((x) => x.key === p.key) ?? p;
           if (current.stepId) onMarkerContextMenu(current, { x: ev.clientX, y: ev.clientY });
         });
@@ -392,13 +452,41 @@
   }
 
   /** Décalage de la popup selon ce qu'elle désigne (marqueur en épingle, pastille, tracé). */
-  const POPUP_OFFSET = { step: 36, poi: 20, leg: 8, place: 8 } as const;
+  const POPUP_OFFSET = { step: 36, poi: 20, leg: 8, place: 8, zone: 6 } as const;
 
   function targetKey(target: PopupTarget) {
     if (target.kind === 'step') return target.point.key;
     if (target.kind === 'leg') return target.key;
     if (target.kind === 'poi') return target.poi.id;
+    if (target.kind === 'zone') return target.zoneId;
     return `place:${target.place.lat},${target.place.lng}`;
+  }
+
+  /** Zone sous le point de l'écran (la plus récente, dessinée au-dessus), ou null. */
+  function zoneAt(m: MapLibreMap, point: { x: number; y: number }): string | null {
+    if (!m.getLayer(ZONE_FILL_LAYER)) return null;
+    const hits = m.queryRenderedFeatures([point.x, point.y], { layers: [ZONE_FILL_LAYER] });
+    // Identifiant vide : zone qui vient d'être tracée, pas encore enregistrée (sans popup).
+    const id = hits.map((f) => f.properties?.id).find((v) => typeof v === 'string' && v !== '');
+    return typeof id === 'string' ? id : null;
+  }
+
+  /**
+   * Clic sans lieu de la découverte : un lieu du fond (« Plan OSM France ») passe avant la zone
+   * qui le contient ; sinon la popup de la zone s'ouvre au point cliqué. Rien sur un tracé de
+   * trajet (il a sa popup) ; ignoré si un autre clic ou un déplacement est intervenu.
+   */
+  async function openBasemapPoiOrZone(
+    m: MapLibreMap,
+    point: { x: number; y: number },
+    zoneId: string | null,
+    lngLat: [number, number],
+  ) {
+    const click = clickSeq;
+    if (await openBasemapPoi(m, point)) return;
+    if (zoneId && click === clickSeq && !busy() && zones.some((z) => z.id === zoneId)) {
+      openPopup({ kind: 'zone', zoneId }, lngLat);
+    }
   }
 
   /**
@@ -406,16 +494,17 @@
    * `lib/map/basemapPois.ts`), popup du plus proche. Rien sur un tracé de trajet (il a sa popup),
    * hors ligne, sur un autre fond ou trop loin ; une recherche dépassée par un autre clic, un
    * déplacement ou un changement de fond est ignorée, une erreur aussi (clic sans effet).
+   * Renvoie vrai si le clic est pris (popup ouverte, tracé de trajet sous le clic).
    */
-  async function openBasemapPoi(m: MapLibreMap, point: { x: number; y: number }) {
-    if (!findBasemapPois || !basemapPoisClickable(styleId, m.getZoom())) return;
+  async function openBasemapPoi(m: MapLibreMap, point: { x: number; y: number }): Promise<boolean> {
     const legLayers = ['legs', 'legs-dashed'].filter((id) => m.getLayer(id));
     const onLeg =
       legLayers.length > 0 &&
       m
         .queryRenderedFeatures([point.x, point.y], { layers: legLayers })
         .some((f) => String(f.properties?.key ?? '').includes('>'));
-    if (onLeg) return;
+    if (onLeg) return true;
+    if (!findBasemapPois || !basemapPoisClickable(styleId, m.getZoom())) return false;
     const click = clickSeq;
     const t = BASEMAP_POI_TOLERANCE_PX;
     const sw = m.unproject([point.x - t, point.y + t]);
@@ -427,12 +516,15 @@
         m.getZoom(),
       );
     } catch {
-      return;
+      return false;
     }
-    if (click !== clickSeq || placing || !basemapPoisClickable(styleId, m.getZoom())) return;
+    // Clic dépassé : rien à ouvrir, pas même la zone.
+    if (click !== clickSeq || busy() || !basemapPoisClickable(styleId, m.getZoom())) return true;
     const id = closestPoiId(found, point, (ll) => m.project(ll));
     const poi = found.find((p) => p.id === id);
-    if (poi) openPopup({ kind: 'poi', poi }, [poi.lng, poi.lat], true);
+    if (!poi) return false;
+    openPopup({ kind: 'poi', poi }, [poi.lng, poi.lat], true);
+    return true;
   }
 
   /**
@@ -443,7 +535,7 @@
     if (!findPlaceAt) return;
     const click = ++clickSeq;
     const place = await findPlaceAt(point);
-    if (click !== clickSeq || placing) return;
+    if (click !== clickSeq || busy()) return;
     openPopup({ kind: 'place', place }, [place.lng, place.lat]);
   }
 
@@ -484,11 +576,13 @@
     // Fermeture par la croix, un clic sur la carte, une autre popup ou closePopup.
     popup.on('close', () => {
       void unmount(component);
+      if (target.kind === 'zone' && popupZone === target.zoneId) popupZone = null;
       if (popupRef?.popup !== popup) return;
       popupRef = undefined;
       onPopupClose(target.kind);
     });
     popupRef = { kind: target.kind, key: targetKey(target), popup, basemap };
+    if (target.kind === 'zone') popupZone = target.zoneId;
   }
 
   // Élément choisi dans la colonne : cadrage comme la référence (`focusPoi`, `focusRoute`) et popup.
@@ -528,9 +622,15 @@
 
   // Popup d'un trajet ou d'un lieu qui n'existe plus (supprimé, autre jour, découverte fermée).
   $effect(() => {
+    // Lus avant tout : `popupRef` n'est pas réactif, et sans popup au premier passage l'effet
+    // n'aurait sinon aucune dépendance (il ne se relancerait jamais).
+    void lines;
+    void pois;
+    void zones;
     const ref = popupRef;
     if (ref?.kind === 'leg' && !lines.some((l) => l.key === ref.key)) closePopup();
     if (ref?.kind === 'poi' && !ref.basemap && !pois.some((p) => p.id === ref.key)) closePopup();
+    if (ref?.kind === 'zone' && !zones.some((z) => z.id === ref.key)) closePopup();
   });
 
   /** Couleur réelle d'une variable CSS (MapLibre ne lit pas les variables). */
@@ -697,6 +797,243 @@
     if (m) applyActivePois(m);
   });
 
+  /** Met à jour (ou crée) la source et les couches des zones, sous les tracés et les lieux. */
+  function syncZones(m: MapLibreMap) {
+    whenStyleReady(m, 'zones', () => applyZones(m));
+  }
+
+  function applyZones(m: MapLibreMap) {
+    const hidden = zoneTool?.kind === 'reshape' ? zoneTool.zoneId : null;
+    const data = zoneFeatureCollection(zones, cssColor, popupZone, hidden);
+    const source = m.getSource(ZONE_SOURCE) as import('maplibre-gl').GeoJSONSource | undefined;
+    if (source) {
+      source.setData(data);
+      return;
+    }
+    m.addSource(ZONE_SOURCE, { type: 'geojson', data });
+    const before = ['legs', 'legs-dashed', POI_LAYER, 'zone-draft-fill'].find((id) =>
+      m.getLayer(id),
+    );
+    for (const layer of zoneLayers()) m.addLayer(layer, before);
+  }
+
+  // Zones du voyage (contour épaissi pour celle dont la popup est ouverte).
+  $effect(() => {
+    const m = map;
+    void zones;
+    void popupZone;
+    void zoneTool;
+    if (m) syncZones(m);
+  });
+
+  /** Met à jour (ou crée) la source et les couches de la zone en cours, au-dessus de tout. */
+  function syncDraft(m: MapLibreMap) {
+    whenStyleReady(m, 'draft', () => applyDraft(m));
+  }
+
+  function draftData() {
+    return draftFeatureCollection(
+      draftPoints,
+      zoneTool?.kind === 'draw' ? draftCursor : null,
+      zoneTool?.kind === 'reshape',
+    );
+  }
+
+  function applyDraft(m: MapLibreMap) {
+    const source = m.getSource(DRAFT_SOURCE) as import('maplibre-gl').GeoJSONSource | undefined;
+    if (source) {
+      source.setData(draftData());
+      return;
+    }
+    m.addSource(DRAFT_SOURCE, { type: 'geojson', data: draftData() });
+    for (const layer of draftLayers(cssColor('--accent-strong'), cssColor('--surface'))) {
+      m.addLayer(layer);
+    }
+  }
+
+  /**
+   * Redessine la zone en cours à la prochaine image (curseur, sommet glissé) : une seule écriture
+   * par image, quel que soit le nombre d'événements. Pas de `whenStyleReady`, qui attendrait la
+   * fin du chargement des tuiles et ferait traîner le tracé derrière le pointeur.
+   */
+  let draftFrame = 0;
+  function scheduleDraft(m: MapLibreMap) {
+    if (draftFrame) return;
+    draftFrame = requestAnimationFrame(() => {
+      draftFrame = 0;
+      const source = m.getSource(DRAFT_SOURCE) as import('maplibre-gl').GeoJSONSource | undefined;
+      if (source) source.setData(draftData());
+      else syncDraft(m);
+    });
+  }
+
+  // Début ou fin d'un outil de zone : sommets de départ, popup fermée, double-clic sans zoom.
+  // Seul effet qui redessine la zone en cours : les gestes passent ensuite par `scheduleDraft`.
+  $effect(() => {
+    const tool = zoneTool;
+    const m = map;
+    untrack(() => {
+      draftPoints = tool?.kind === 'reshape' ? tool.points.map(([lng, lat]) => [lng, lat]) : [];
+      draftCursor = null;
+      dragIndex = null;
+      if (tool) closePopup();
+      if (!m) return;
+      syncDraft(m);
+      m.getCanvas().style.cursor = '';
+      if (tool) {
+        m.doubleClickZoom.disable();
+        return;
+      }
+      // Réactivé après coup : un tracé fermé par un double-clic sur le premier sommet se termine
+      // au premier clic, et le second déclencherait sinon un zoom.
+      setTimeout(() => {
+        if (!zoneTool && map === m) m.doubleClickZoom.enable();
+      }, 400);
+    });
+  });
+
+  /** Sommet ou point milieu de la zone en cours sous le point de l'écran (sommet d'abord). */
+  function draftHandleAt(
+    m: MapLibreMap,
+    point: { x: number; y: number },
+  ): { role: 'vertex' | 'midpoint'; index: number } | null {
+    const layers = [DRAFT_VERTEX_LAYER, DRAFT_MIDPOINT_LAYER].filter((id) => m.getLayer(id));
+    if (layers.length === 0) return null;
+    const t = VERTEX_TOLERANCE_PX;
+    const hits = m.queryRenderedFeatures(
+      [
+        [point.x - t, point.y - t],
+        [point.x + t, point.y + t],
+      ],
+      { layers },
+    );
+    const hit = hits.find((f) => f.properties?.role === 'vertex') ?? hits[0];
+    const index = hit?.properties?.index;
+    if (!hit || typeof index !== 'number') return null;
+    return { role: hit.properties?.role === 'vertex' ? 'vertex' : 'midpoint', index };
+  }
+
+  /** Clic pendant un tracé : nouveau sommet, ou fermeture de la zone sur le premier sommet. */
+  function zoneClick(m: MapLibreMap, p: LngLat) {
+    if (zoneTool?.kind !== 'draw') return;
+    const project = (q: LngLat) => m.project(q);
+    if (closesRing(draftPoints, p, project, VERTEX_TOLERANCE_PX)) {
+      finishZoneTool();
+      return;
+    }
+    if (draftPoints.length >= ZONE_MAX_POINTS) return;
+    draftPoints = addDrawPoint(draftPoints, p, project, VERTEX_TOLERANCE_PX);
+    scheduleDraft(m);
+  }
+
+  /** Fin de l'outil : la zone tracée (trois sommets au moins) ou la forme modifiée. */
+  function finishZoneTool() {
+    if (!zoneTool || draftPoints.length < 3) return;
+    onZoneToolEnd(draftPoints);
+  }
+
+  /**
+   * Début du glisser d'un sommet (souris ou doigt) en modification de forme ; un point milieu
+   * devient un nouveau sommet. Vrai si un sommet est saisi : la carte ne doit pas se déplacer.
+   */
+  function startVertexDrag(m: MapLibreMap, point: { x: number; y: number }, p: LngLat) {
+    if (zoneTool?.kind !== 'reshape') return false;
+    const handle = draftHandleAt(m, point);
+    if (!handle) return false;
+    if (handle.role === 'midpoint') {
+      if (draftPoints.length >= ZONE_MAX_POINTS) return true;
+      draftPoints = insertVertex(draftPoints, handle.index, p);
+      dragIndex = handle.index + 1;
+    } else {
+      dragIndex = handle.index;
+    }
+    scheduleDraft(m);
+    return true;
+  }
+
+  function dragVertexTo(m: MapLibreMap, p: LngLat) {
+    if (dragIndex === null || zoneTool?.kind !== 'reshape') return;
+    draftPoints = moveVertex(draftPoints, dragIndex, p);
+    scheduleDraft(m);
+  }
+
+  /** Événements de la carte propres aux zones (tracé, sommets glissés, survol). */
+  function registerZoneEvents(m: MapLibreMap) {
+    m.on('mousemove', (e) => {
+      if (!zoneTool) return;
+      const p: LngLat = [e.lngLat.lng, e.lngLat.lat];
+      if (zoneTool.kind === 'draw') {
+        draftCursor = p;
+        scheduleDraft(m);
+      } else if (dragIndex !== null) {
+        dragVertexTo(m, p);
+      } else {
+        m.getCanvas().style.cursor = draftHandleAt(m, e.point) ? 'move' : '';
+      }
+    });
+    m.on('mousedown', (e) => {
+      // `preventDefault` : la carte ne se déplace pas pendant qu'on glisse un sommet.
+      if (startVertexDrag(m, e.point, [e.lngLat.lng, e.lngLat.lat])) e.preventDefault();
+    });
+    m.on('mouseup', () => (dragIndex = null));
+    // Tablette : même geste au doigt (un seul doigt ; à deux doigts, la carte zoome).
+    m.on('touchstart', (e) => {
+      if (e.points.length !== 1) return;
+      if (startVertexDrag(m, e.point, [e.lngLat.lng, e.lngLat.lat])) e.preventDefault();
+    });
+    m.on('touchmove', (e) => {
+      if (dragIndex === null) return;
+      e.preventDefault();
+      dragVertexTo(m, [e.lngLat.lng, e.lngLat.lat]);
+    });
+    m.on('touchend', () => (dragIndex = null));
+    m.on('touchcancel', () => (dragIndex = null));
+    m.on('dblclick', (e) => {
+      if (!zoneTool) return;
+      e.preventDefault();
+      if (zoneTool.kind === 'draw') {
+        finishZoneTool();
+        return;
+      }
+      const handle = draftHandleAt(m, e.point);
+      if (handle?.role === 'vertex') {
+        draftPoints = removeVertex(draftPoints, handle.index);
+        scheduleDraft(m);
+      }
+    });
+    // Survol d'une zone : curseur de clic (sa popup s'ouvre au clic).
+    m.on('mousemove', ZONE_FILL_LAYER, () => {
+      if (!busy()) m.getCanvas().style.cursor = 'pointer';
+    });
+    m.on('mouseleave', ZONE_FILL_LAYER, () => {
+      if (!busy()) m.getCanvas().style.cursor = '';
+    });
+  }
+
+  /** Clavier pendant un tracé : Échap abandonne, Entrée termine, Retour arrière retire un sommet. */
+  function zoneKey(e: KeyboardEvent) {
+    // Déjà traité (fenêtre ouverte, choix d'une position) : rien de plus.
+    if (!zoneTool || e.defaultPrevented) return;
+    if (e.key === 'Escape') {
+      // Traité ici : une fenêtre réaffichée par l'abandon ne doit pas se fermer aussi.
+      e.preventDefault();
+      onZoneToolEnd(null);
+      return;
+    }
+    // Entrée et Retour arrière ne visent le tracé que si le focus n'est nulle part ailleurs
+    // (champ, bouton, tuile de la timeline…) : sur la page ou sur la carte.
+    const target = e.target as Node | null;
+    if (target !== document.body && !(target && container.contains(target))) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      finishZoneTool();
+    } else if (e.key === 'Backspace' && zoneTool.kind === 'draw' && draftPoints.length > 0) {
+      e.preventDefault();
+      draftPoints = draftPoints.slice(0, -1);
+      if (map) scheduleDraft(map);
+    }
+  }
+
   /**
    * Accès de test (e2e) : les lieux étant dessinés en WebGL, Playwright ne peut pas les trouver
    * dans le DOM. Sans effet pour l'utilisateur.
@@ -712,6 +1049,8 @@
       }[];
       __mapProjectForTests?: (lngLat: [number, number]) => { x: number; y: number };
       __mapZoomForTests?: () => number;
+      __mapZonesForTests?: () => { id: string; color: string; opacity: number }[];
+      __mapZoneDraftForTests?: () => { vertices: number } | null;
     };
     testWindow.__mapPoisForTests = () => {
       if (!m.getLayer(POI_LAYER)) return [];
@@ -740,6 +1079,23 @@
       return { x: p.x, y: p.y };
     };
     testWindow.__mapZoomForTests = () => m.getZoom();
+    testWindow.__mapZonesForTests = () => {
+      if (!m.getLayer(ZONE_FILL_LAYER)) return [];
+      // eslint-disable-next-line svelte/prefer-svelte-reactivity
+      const seen = new Map<string, { id: string; color: string; opacity: number }>();
+      for (const f of m.queryRenderedFeatures({ layers: [ZONE_FILL_LAYER] })) {
+        const id = String(f.properties?.id);
+        // Zones enregistrées seulement (l'aperçu d'une zone qu'on nomme a un identifiant vide).
+        if (!id) continue;
+        seen.set(id, {
+          id,
+          color: String(f.properties?.color),
+          opacity: Number(f.properties?.opacity),
+        });
+      }
+      return [...seen.values()];
+    };
+    testWindow.__mapZoneDraftForTests = () => (zoneTool ? { vertices: draftPoints.length } : null);
   }
 
   // Mise en évidence du point survolé. `highlighted` est lu hors de la boucle : sans marqueur au
@@ -789,12 +1145,15 @@
       e.preventDefault();
       placing.onCancel();
     }
+    zoneKey(e);
   }}
+  onmouseup={() => (dragIndex = null)}
 />
 
 <div
   class="map-wrap"
-  class:placing={placing !== null}
+  class:placing={placing !== null || zoneTool?.kind === 'draw'}
+  class:busy={placing !== null || zoneTool !== null}
   data-testid="trip-map"
   data-leg-lines={lines.length}
   data-leg-colors={lines.map((l) => l.color).join(' ')}
@@ -808,14 +1167,47 @@
         >Annuler</button
       >
     </div>
+  {:else if zoneTool?.kind === 'draw'}
+    <!-- Tracé d'une zone, comme « Tracer une ligne ou une forme » de My Maps. -->
+    <div class="placing-banner" role="status">
+      <span
+        >Cliquez pour placer les sommets ; cliquez le premier point ou double-cliquez pour terminer</span
+      >
+      <button type="button" class="btn btn-ghost" onclick={() => onZoneToolEnd(null)}
+        >Annuler</button
+      >
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={draftPoints.length < 3}
+        onclick={finishZoneTool}>Terminer</button
+      >
+    </div>
+  {:else if zoneTool?.kind === 'reshape'}
+    <div class="placing-banner" role="status">
+      <span
+        >Glissez les sommets de « {zoneTool.label} » ; double-cliquez un sommet pour le retirer</span
+      >
+      <button type="button" class="btn btn-ghost" onclick={() => onZoneToolEnd(null)}
+        >Annuler</button
+      >
+      <button type="button" class="btn btn-primary" onclick={finishZoneTool}
+        >Enregistrer la forme</button
+      >
+    </div>
   {/if}
-  {#if onAddPlace || onToggleExplore || onToggleSearch || onOffline}
-    <!-- Outils regroupés dans une seule pilule en haut à gauche : Lieu, Explorer la zone,
+  {#if (onAddPlace || onAddZone || onToggleExplore || onToggleSearch || onOffline) && !zoneTool}
+    <!-- Outils regroupés dans une seule pilule en haut à gauche : Lieu, Zone, Explorer la zone,
          Rechercher, puis Préparer hors ligne. -->
     <div class="tools">
       {#if onAddPlace && !placing}
         <button type="button" class="tool" onclick={onAddPlace}>
           <MapPin size={15} />Lieu
+        </button>
+      {/if}
+      {#if onAddZone && !placing}
+        <button type="button" class="tool" onclick={onAddZone}>
+          <Pentagon size={15} />Zone
         </button>
       {/if}
       {#if onToggleExplore}
@@ -858,13 +1250,14 @@
     background: var(--surface-2);
   }
 
-  /* Choix d'une position : curseur en croix partout sur la carte (tracés compris) ; les marqueurs
-     laissent passer le clic, qui place le lieu là où il tombe. */
+  /* Choix d'une position ou tracé d'une zone : curseur en croix partout sur la carte (tracés
+     compris). Pendant ces actions et la modification d'une forme, les marqueurs laissent passer
+     le clic, qui tombe là où il est fait. */
   .placing :global(.maplibregl-canvas) {
     cursor: crosshair !important;
   }
 
-  .placing :global(.map-marker) {
+  .busy :global(.map-marker) {
     pointer-events: none;
   }
 
@@ -883,10 +1276,13 @@
     color: var(--fg);
     font: 600 13px var(--font-display);
     translate: -50% 0;
-    white-space: nowrap;
+    /* Consignes du tracé d'une zone : sur deux lignes si la carte est étroite. */
+    width: max-content;
+    max-width: calc(100% - 28px);
   }
 
   .placing-banner .btn {
+    flex: none;
     min-height: 30px;
   }
 

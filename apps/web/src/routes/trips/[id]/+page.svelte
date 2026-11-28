@@ -12,6 +12,7 @@
     resolveDayBounds,
     scheduleDay,
     sortByPosition,
+    ZONE_OPACITY_DEFAULT,
     type BatchOp,
     type Day,
     type Fix,
@@ -28,6 +29,7 @@
     type StepPatch,
     type StayItem,
     type TripSnapshot,
+    type Zone,
   } from '@mytrips/core';
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
@@ -57,17 +59,22 @@
     updateLeg,
     updateStay,
     updateTrip,
+    createZone,
+    updateZone,
+    deleteZone,
     type MapView,
   } from '#lib/api.ts';
   import { dayHoursLabel, dayTitle, formatPeriod, plural } from '#lib/format.ts';
   import { mapPoints, type MapPoint } from '#lib/map/points.ts';
   import { createBasemapPoiFinder } from '#lib/map/basemapPois.ts';
+  import type { LngLat, ZoneTool } from '#lib/map/zones.ts';
   import {
     legPopupContent,
     placeAtPoint,
     placePopupContent,
     poiPopupContent,
     stepPopupContent,
+    zonePopupContent,
     type FocusTarget,
     type PopupTarget,
   } from '#lib/map/popups.ts';
@@ -127,6 +134,7 @@
   import StayDialog, { type StayValues } from '#lib/components/steps/StayDialog.svelte';
   import StepEditor, { type NewPlaceResult } from '#lib/components/steps/StepEditor.svelte';
   import Timeline from '#lib/components/steps/Timeline.svelte';
+  import ZoneDialog, { type ZoneValues } from '#lib/components/zones/ZoneDialog.svelte';
   import LayoutSwitch from '#lib/components/LayoutSwitch.svelte';
   import { readLayout, saveLayout, type LayoutId } from '#lib/layout.ts';
   import DaySummary from '#lib/components/schedule/DaySummary.svelte';
@@ -163,6 +171,15 @@
   let newPlace = $state<Place | null>(null);
   let editingStepId = $state<string | null>(null);
   let editingStayId = $state<string | null>(null);
+  /** Tracé d'une zone ou modification de sa forme sur la carte (brut : passé tel quel). */
+  let zoneTool = $state.raw<ZoneTool | null>(null);
+  /** Zone qui vient d'être tracée, à nommer dans la fenêtre « Nouvelle zone ». */
+  let newZonePoints = $state.raw<LngLat[] | null>(null);
+  /** Forme modifiée en cours d'enregistrement, affichée à la place de l'ancienne. */
+  let pendingShape = $state.raw<{ zoneId: string; points: LngLat[] } | null>(null);
+  let editingZoneId = $state<string | null>(null);
+  /** Zone en attente de confirmation de suppression. */
+  let deletingZone = $state<Zone | null>(null);
   let deletingGroup = $state<Step | null>(null);
   /** Étape (ou dossier vide) en attente de confirmation de suppression. */
   let deletingStep = $state<Step | null>(null);
@@ -246,6 +263,33 @@
   const points = $derived(mapPoints({ days, steps, stays }, selectedDay));
   const editingStep = $derived(steps.find((s) => s.id === editingStepId) ?? null);
   const editingStay = $derived(stays.find((s) => s.id === editingStayId) ?? null);
+  /** Zones du voyage (une copie hors ligne antérieure aux zones n'en a pas). */
+  const zones = $derived(snapshot?.zones ?? []);
+  const editingZone = $derived(zones.find((z) => z.id === editingZoneId) ?? null);
+  /** Zones sur la carte (forme en cours d'enregistrement comprise). */
+  const shownZones = $derived(
+    pendingShape
+      ? zones.map((z) =>
+          z.id === pendingShape?.zoneId ? { ...z, points: pendingShape.points } : z,
+        )
+      : zones,
+  );
+  /** Zones sur la carte, plus celle qui vient d'être tracée tant qu'on la nomme. */
+  const mapZones = $derived(
+    newZonePoints
+      ? [
+          ...shownZones,
+          {
+            id: '',
+            name: '',
+            description: '',
+            color: 0,
+            opacity: ZONE_OPACITY_DEFAULT,
+            points: newZonePoints,
+          },
+        ]
+      : shownZones,
+  );
   const dayLabel = $derived(day ? `J${days.indexOf(day) + 1}` : null);
   const legs = $derived(snapshot?.legs ?? []);
   const legLines = $derived(exploring ? [] : [...dayHikeLines(items), ...dayLegLines(items, legs)]);
@@ -694,6 +738,8 @@
 
   /** « Choisir sur la carte » : promesse résolue au clic sur la carte, null si abandon. */
   function pickOnMap(label: string) {
+    // Un tracé de zone en cours est abandonné : les clics sur la carte placeront le lieu.
+    zoneTool = null;
     return new Promise<{ lat: number; lng: number } | null>((resolve) => {
       placing = { label, resolve };
     });
@@ -783,6 +829,19 @@
           )
         : null;
     }
+    if (target.kind === 'zone') {
+      const zone = zones.find((z) => z.id === target.zoneId);
+      return zone
+        ? zonePopupContent(zone, canEdit, {
+            edit: (zoneId) => (editingZoneId = zoneId),
+            reshape: (zoneId) => {
+              const z = zones.find((x) => x.id === zoneId);
+              if (z) zoneTool = { kind: 'reshape', zoneId, label: z.name, points: z.points };
+            },
+            remove: (zoneId) => (deletingZone = zones.find((x) => x.id === zoneId) ?? null),
+          })
+        : null;
+    }
     if (target.kind === 'place') {
       const place = target.place;
       const step = place.osmRef ? steps.find((x) => x.osmRef === place.osmRef) : undefined;
@@ -799,6 +858,59 @@
       addToIdeas: () => addPoi(poi, null),
       remove: () => step && askDelete(step),
     });
+  }
+
+  /** Bouton « Zone » de la carte : tracé d'une nouvelle zone. */
+  function startZone() {
+    zoneTool = { kind: 'draw' };
+  }
+
+  /**
+   * Fin du tracé (la fenêtre « Nouvelle zone » prend le relais) ou de la modification de forme
+   * (enregistrée aussitôt) ; null : abandon.
+   */
+  function endZoneTool(points: LngLat[] | null) {
+    const tool = zoneTool;
+    zoneTool = null;
+    if (!tool || !points) return;
+    if (tool.kind === 'draw') {
+      newZonePoints = points;
+      return;
+    }
+    // Forme inchangée : rien à écrire (la version du voyage ne bouge pas).
+    if (JSON.stringify(points) === JSON.stringify(tool.points)) return;
+    // Nouvelle forme affichée tout de suite, jusqu'à la réponse (sinon l'ancienne réapparaît).
+    const pending = { zoneId: tool.zoneId, points };
+    pendingShape = pending;
+    void applyQuietly(() => updateZone(id, tool.zoneId, version(), { points })).finally(() => {
+      if (pendingShape === pending) pendingShape = null;
+    });
+  }
+
+  // Outil de zone interrompu : carte masquée (« Plein écran » sur la timeline), édition impossible.
+  $effect(() => {
+    if (zoneTool && (!mapVisible || !canEdit)) untrack(() => (zoneTool = null));
+  });
+
+  async function createNewZone(values: ZoneValues) {
+    const points = newZonePoints;
+    if (!points) return;
+    await apply(() => createZone(id, version(), { ...values, points }));
+    newZonePoints = null;
+  }
+
+  async function saveZone(values: ZoneValues) {
+    const zoneId = editingZoneId;
+    if (!zoneId) return;
+    await apply(() => updateZone(id, zoneId, version(), values));
+    editingZoneId = null;
+  }
+
+  async function confirmDeleteZone() {
+    const zone = deletingZone;
+    if (!zone) return;
+    await apply(() => deleteZone(id, zone.id, version()));
+    deletingZone = null;
   }
 
   function onPopupClose(kind: PopupTarget['kind']) {
@@ -1380,6 +1492,10 @@
         placing={placing
           ? { label: placing.label, onPlace: endPlacing, onCancel: () => endPlacing(null) }
           : null}
+        zones={mapZones}
+        onAddZone={canEdit ? startZone : undefined}
+        {zoneTool}
+        onZoneToolEnd={endZoneTool}
       />
     {/snippet}
 
@@ -1663,6 +1779,24 @@
       confirmLabel="Supprimer"
       onConfirm={confirmDeleteStep}
       onCancel={() => (deletingStep = null)}
+    />
+  {/if}
+
+  {#if newZonePoints}
+    <ZoneDialog onSave={createNewZone} onClose={() => (newZonePoints = null)} />
+  {/if}
+
+  {#if editingZone}
+    <ZoneDialog zone={editingZone} onSave={saveZone} onClose={() => (editingZoneId = null)} />
+  {/if}
+
+  {#if deletingZone}
+    <ConfirmDialog
+      title="Supprimer la zone ?"
+      message={`La zone « ${deletingZone.name} » sera supprimée de la carte.`}
+      confirmLabel="Supprimer"
+      onConfirm={confirmDeleteZone}
+      onCancel={() => (deletingZone = null)}
     />
   {/if}
 

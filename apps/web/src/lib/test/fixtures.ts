@@ -1,4 +1,4 @@
-import type { Day, Leg, Poi, Stay, Step, TripSummary } from '@mytrips/core';
+import type { Day, Leg, Poi, Stay, Step, TripSummary, Zone } from '@mytrips/core';
 
 /** Données de test partagées par les tests de composants. */
 export const days: Day[] = [
@@ -120,6 +120,24 @@ export function makeTripSummary(overrides: Partial<TripSummary> = {}): TripSumma
     stepCount: 0,
     distanceM: 0,
     places: [],
+    ...overrides,
+  };
+}
+
+/** Zone dessinée sur la carte (carré d'environ 1,4 km de côté à Bruxelles). */
+export function makeZone(overrides: Partial<Zone> = {}): Zone {
+  return {
+    id: 'z1',
+    name: 'Éviter',
+    description: 'Travaux sur la place',
+    color: 3,
+    opacity: 0.35,
+    points: [
+      [4.3, 50.84],
+      [4.32, 50.84],
+      [4.32, 50.853],
+      [4.3, 50.853],
+    ],
     ...overrides,
   };
 }

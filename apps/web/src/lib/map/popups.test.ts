@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
-import { days, makeLeg, makePoi, makeStep } from '#lib/test/fixtures.ts';
+import { days, makeLeg, makePoi, makeStep, makeZone } from '#lib/test/fixtures.ts';
 import {
   legPopupContent,
   placeAtPoint,
   placePopupContent,
   poiPopupContent,
   stepPopupContent,
+  zonePopupContent,
 } from './popups';
 
 const labels = (c: { actions: { label: string }[] }) => c.actions.map((a) => a.label);
@@ -209,5 +210,37 @@ describe('clic droit sur la carte : lieu trouvé par Photon', () => {
     const c = placePopupContent(placeAtPoint(school, click), true, 'J1', true, handlers);
     expect(c.chip).toEqual({ label: 'Déjà ajouté', check: true });
     expect(labels(c)).toEqual(['Supprimer']);
+  });
+});
+
+describe('zonePopupContent (comme la fiche d’un polygone de My Maps)', () => {
+  const handlers = { edit: vi.fn(), reshape: vi.fn(), remove: vi.fn() };
+
+  it('titre, description, couleur, aire et périmètre ; Modifier, Modifier la forme, Supprimer', () => {
+    const c = zonePopupContent(makeZone(), true, handlers);
+    expect(c).toMatchObject({
+      kind: 'zone',
+      category: 'Zone',
+      title: 'Éviter',
+      notes: 'Travaux sur la place',
+      color: '--leg-4',
+      chip: null,
+    });
+    // Carré d'environ 1,41 km × 1,45 km.
+    expect(c.meta).toHaveLength(2);
+    expect(c.meta[0]).toMatch(/^2,\d km²$/);
+    expect(c.meta[1]).toMatch(/^5,\d km$/);
+    expect(labels(c)).toEqual(['Modifier', 'Modifier la forme', 'Supprimer']);
+    expect(c.actions.map((a) => a.icon)).toEqual(['edit', 'shape', 'trash']);
+    c.actions[0]!.run();
+    expect(handlers.edit).toHaveBeenCalledWith('z1');
+    c.actions[1]!.run();
+    expect(handlers.reshape).toHaveBeenCalledWith('z1');
+    c.actions[2]!.run();
+    expect(handlers.remove).toHaveBeenCalledWith('z1');
+  });
+
+  it('lecture seule : aucune action', () => {
+    expect(zonePopupContent(makeZone(), false, handlers).actions).toEqual([]);
   });
 });

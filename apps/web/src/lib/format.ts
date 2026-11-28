@@ -94,3 +94,11 @@ export function formatDistance(meters: number): string {
 export function formatKm(meters: number): string {
   return `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
 }
+
+/** Aire : « 850 m² » sous 1 ha, puis « 0,85 km² », « 16,5 km² », « 250 km² ». */
+export function formatArea(squareMeters: number): string {
+  if (squareMeters < 10_000) return `${Math.round(squareMeters).toLocaleString('fr-FR')} m²`;
+  const km2 = squareMeters / 1_000_000;
+  const digits = km2 < 1 ? 2 : km2 < 100 ? 1 : 0;
+  return `${km2.toFixed(digits).replace('.', ',')} km²`;
+}

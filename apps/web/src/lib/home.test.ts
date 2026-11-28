@@ -98,6 +98,7 @@ describe('summaryFromSnapshot', () => {
         makeStep({ id: 'i', dayId: null, name: 'Idée' }),
       ],
       stays: [],
+      zones: [],
       legs: [makeLeg({ distanceM: 1200 }), makeLeg({ distanceM: null })],
     });
     expect(summary.dayCount).toBe(2);

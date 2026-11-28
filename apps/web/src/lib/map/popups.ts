@@ -7,20 +7,25 @@ import {
   type Poi,
   type Step,
   type StepType,
+  type Zone,
+  legColorVar,
+  zoneAreaM2,
+  zonePerimeterM,
 } from '@mytrips/core';
-import { formatDistance, formatDuration } from '#lib/format.ts';
+import { formatArea, formatDistance, formatDuration } from '#lib/format.ts';
 import { legSourceLabel } from '#lib/legs/legs.ts';
 import type { MapPoint } from './points';
 
 /**
  * Ce que montre une popup de la carte : marqueur d'étape ou d'idée, tracé de trajet, lieu découvert,
- * lieu sous un clic droit (géocodage inverse).
+ * lieu sous un clic droit (géocodage inverse), zone dessinée (au point cliqué).
  */
 export type PopupTarget =
   | { kind: 'step'; point: MapPoint }
   | { kind: 'leg'; key: string }
   | { kind: 'poi'; poi: Poi }
-  | { kind: 'place'; place: Place };
+  | { kind: 'place'; place: Place }
+  | { kind: 'zone'; zoneId: string };
 
 /**
  * Élément choisi dans la colonne, à cadrer sur la carte : clé de point, de paire, id d'un lieu de la
@@ -35,7 +40,7 @@ export type FocusTarget =
 /** Bouton d'une popup de la carte. */
 export interface PopupAction {
   label: string;
-  icon: 'edit' | 'trash' | 'plus';
+  icon: 'edit' | 'shape' | 'trash' | 'plus';
   /** Bouton plein (action principale), sinon bouton à filet. */
   primary?: boolean;
   run: () => void;
@@ -47,7 +52,7 @@ export interface PopupAction {
  * ligne d'infos avec pastille, actions.
  */
 export interface MapPopupContent {
-  kind: 'step' | 'leg' | 'poi';
+  kind: 'step' | 'leg' | 'poi' | 'zone';
   /** « Musée · J1 », « Voiture · J1 », « Musée ». */
   category: string;
   /** Icône du type, à gauche du nom (étapes, idées, lieux découverts, clic droit). */
@@ -222,4 +227,35 @@ export function placePopupContent(
     canEdit,
     handlers,
   );
+}
+
+/**
+ * Zone dessinée, comme la fiche d'un polygone de My Maps : titre, description, aire et périmètre,
+ * Modifier (titre, description, couleur), Modifier la forme (sommets) et Supprimer.
+ */
+export function zonePopupContent(
+  zone: Zone,
+  canEdit: boolean,
+  handlers: {
+    edit: (zoneId: string) => void;
+    reshape: (zoneId: string) => void;
+    remove: (zoneId: string) => void;
+  },
+): MapPopupContent {
+  return {
+    kind: 'zone',
+    category: 'Zone',
+    color: legColorVar(zone.color),
+    title: zone.name,
+    notes: zone.description,
+    meta: [formatArea(zoneAreaM2(zone.points)), formatDistance(zonePerimeterM(zone.points))],
+    chip: null,
+    actions: canEdit
+      ? [
+          { label: 'Modifier', icon: 'edit', run: () => handlers.edit(zone.id) },
+          { label: 'Modifier la forme', icon: 'shape', run: () => handlers.reshape(zone.id) },
+          { label: 'Supprimer', icon: 'trash', run: () => handlers.remove(zone.id) },
+        ]
+      : [],
+  };
 }

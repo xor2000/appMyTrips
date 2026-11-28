@@ -1,6 +1,7 @@
 <script lang="ts">
   import Check from 'lucide-svelte/icons/check';
   import Pencil from 'lucide-svelte/icons/pencil';
+  import Pentagon from 'lucide-svelte/icons/pentagon';
   import Plus from 'lucide-svelte/icons/plus';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import type { MapPopupContent } from '#lib/map/popups.ts';
@@ -12,7 +13,7 @@
 
   let { content }: Props = $props();
 
-  const ICONS = { edit: Pencil, trash: Trash2, plus: Plus };
+  const ICONS = { edit: Pencil, shape: Pentagon, trash: Trash2, plus: Plus };
   const TypeIcon = $derived(content.icon ? STEP_ICONS[content.icon] : null);
 </script>
 

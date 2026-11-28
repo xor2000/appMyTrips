@@ -6,6 +6,7 @@ import {
   formatDuration,
   formatPeriod,
   formatDistance,
+  formatArea,
 } from './format';
 
 describe('formatPeriod', () => {
@@ -68,5 +69,15 @@ describe('tripPhase', () => {
     expect(tripPhase('2026-07-10', '2026-07-12', '2026-07-10')).toBe('ongoing');
     expect(tripPhase('2026-07-10', '2026-07-12', '2026-07-12')).toBe('ongoing');
     expect(tripPhase('2026-07-10', '2026-07-12', '2026-07-13')).toBe('past');
+  });
+});
+
+describe('formatArea', () => {
+  it('mètres carrés sous 1 ha, puis kilomètres carrés (une décimale sous 100 km²)', () => {
+    expect(formatArea(850.4)).toBe('850 m²');
+    expect(formatArea(9_999)).toMatch(/^9\s999 m²$/);
+    expect(formatArea(16_540_000)).toBe('16,5 km²');
+    expect(formatArea(12_000)).toBe('0,01 km²');
+    expect(formatArea(250_400_000)).toBe('250 km²');
   });
 });
