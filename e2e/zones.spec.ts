@@ -61,14 +61,30 @@ async function drawRectangle(page: Page) {
   await clickMapAt(page, CORNERS[0]!);
 }
 
-test('bouton « Zone » à côté de « Lieu » ; Échap abandonne le tracé', async ({ page }) => {
+test('bouton « Zone » à côté de « Ajouter un lieu » ; Échap abandonne le tracé', async ({
+  page,
+}) => {
   await tripWithLouvre(page);
-  const tools = page.getByRole('button', { name: 'Lieu', exact: true }).locator('..');
+  const tools = page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).locator('..');
   await expect(tools.getByRole('button', { name: 'Zone', exact: true })).toBeVisible();
+  // Ordre de la barre : Explorer la zone, Rechercher un lieu, Ajouter un lieu, Zone, hors ligne.
+  expect(
+    await tools
+      .getByRole('button')
+      .evaluateAll((buttons) =>
+        buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()),
+      ),
+  ).toEqual([
+    'Explorer la zone',
+    'Rechercher un lieu',
+    'Ajouter un lieu',
+    'Zone',
+    'Préparer hors ligne',
+  ]);
 
   await page.getByRole('button', { name: 'Zone', exact: true }).click();
   // Pendant le tracé, les outils sont masqués et un bandeau guide.
-  await expect(page.getByRole('button', { name: 'Lieu', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ajouter un lieu', exact: true })).toHaveCount(0);
   await clickMapAt(page, CORNERS[0]!);
   await clickMapAt(page, CORNERS[1]!);
   await expect.poll(() => draft(page)).toEqual({ vertices: 2 });

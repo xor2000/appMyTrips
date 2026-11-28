@@ -111,7 +111,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
     ports avec `E2E_PORT` et `E2E_MOCK_PORT` ;
   - tuiles de carte interceptées (style vide) ;
   - **ajouter un lieu** : `addPlaceViaMap(page, requête, résultat, { day })` (`e2e/place-helpers.ts`) :
-    bouton « Lieu » de la carte, fenêtre « Ajouter un lieu » (plus de recherche : coordonnées du
+    bouton « Ajouter un lieu » de la carte, fenêtre « Ajouter un lieu » (plus de recherche : coordonnées du
     lieu factice, que le géocodage inverse factice renvoie à l'identique ; lieux dans
     `e2e/mock-places.mjs`), puis « Nouveau lieu » et « Ajouter » (jour affiché par défaut,
     `day: 2` ou `'idées'` sinon). Un clic sur la carte aux coordonnées exactes d'un lieu factice

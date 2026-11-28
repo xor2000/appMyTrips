@@ -63,7 +63,7 @@ test('survol d’un lieu ou d’un séjour (jour, idées) : rien n’est mis en 
   await expect(orsayMarker).not.toHaveClass(/highlighted/);
 
   // Séjour d'un jour.
-  await page.getByRole('button', { name: 'Lieu', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
   await chooseMockPlaceByCoords(dialog, 'Hôtel des Arts');
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });

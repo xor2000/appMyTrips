@@ -67,6 +67,8 @@ describe('StepCard', () => {
       },
     });
     expect(screen.getByTestId('step-start').textContent).toBe('08:35');
+    // Pas d'horloge en variante normale.
+    expect(screen.queryByTestId('clock-icon')).toBeNull();
   });
 
   it('signale un conflit (retard) et le temps libre avant une heure fixe', () => {
@@ -188,5 +190,27 @@ describe('StepCard', () => {
     setup();
     const meta = screen.getByTestId('step-card').querySelector('.meta')!;
     expect(meta.classList.contains('visually-hidden')).toBe(false);
+  });
+
+  it('variante compacte dans un jour : horloge, début et fin à droite, temps libre gardé', () => {
+    setup({
+      dense: true,
+      time: {
+        key: 's1',
+        kind: 'step',
+        start: { time: '08:35', dayOffset: 0 },
+        end: { time: '10:35', dayOffset: 0 },
+        timezone: 'Europe/Paris',
+        freeBeforeMin: 30,
+        issues: [],
+      },
+    });
+    // Début et fin, puis l'icône d'horloge à droite, après l'heure de fin.
+    expect(screen.getByTestId('step-start').textContent).toBe('08:35');
+    expect(screen.getByText('→ 10:35')).toBeTruthy();
+    const icon = screen.getByTestId('clock-icon');
+    expect(icon.parentElement?.lastElementChild).toBe(icon);
+    expect(screen.getByText('08:35 → 10:35')).toBeTruthy();
+    expect(screen.getByTestId('free-time').textContent).toContain('30 min de temps libre');
   });
 });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { STEP_TYPE_INFO, type ScheduledItem, type Step } from '@mytrips/core';
+  import Clock from 'lucide-svelte/icons/clock';
   import Hourglass from 'lucide-svelte/icons/hourglass';
   import Lock from 'lucide-svelte/icons/lock';
   import { formatDuration, formatKm } from '#lib/format.ts';
@@ -123,6 +124,12 @@
           <span class="visually-hidden">{clock.start} → {clock.end}</span>
           <span class="start" data-testid="step-start" aria-hidden="true">{clock.start}</span>
           <span class="end" aria-hidden="true">→ {clock.end}</span>
+          <!-- Variante compacte : début et fin en gras, puis l'horloge à droite. -->
+          {#if dense}
+            <span class="clock-icon" data-testid="clock-icon" aria-hidden="true"
+              ><Clock size={12} /></span
+            >
+          {/if}
         </span>
       {/if}
     </button>
@@ -221,6 +228,24 @@
 
   .card.dense.highlighted .name {
     font-weight: 700;
+  }
+
+  /* Variante compacte d'un jour : début et fin en gras puis horloge, sans filet. */
+  .dense .clock {
+    align-items: center;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .clock-icon {
+    display: inline-flex;
+    color: var(--muted);
+  }
+
+  .dense .start,
+  .dense .end {
+    font: 700 12px var(--font-mono);
+    color: var(--fg);
   }
 
   .icon {

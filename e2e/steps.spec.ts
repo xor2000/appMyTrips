@@ -34,7 +34,7 @@ async function createTripAndOpenDay1(page: Page) {
   await page.getByRole('tab', { name: /J1/ }).click();
 }
 
-/** Ajoute un lieu au jour affiché, par le bouton « Lieu » de la carte. */
+/** Ajoute un lieu au jour affiché, par le bouton « Ajouter un lieu » de la carte. */
 async function addPlace(page: Page, query: string, resultName: string) {
   await addPlaceViaMap(page, query, resultName);
 }
@@ -107,9 +107,9 @@ test('une idée se place dans un jour (onglet), et une étape retourne aux idée
   page,
 }) => {
   await createTripAndOpenDay1(page);
-  // Plus de bouton « Ajouter une idée » : le bouton « Lieu » de la carte, sur « Tout le voyage ».
+  // Plus de bouton « Ajouter une idée » : le bouton « Ajouter un lieu » de la carte, sur « Tout le voyage ».
   await page.getByRole('tab', { name: 'Tout le voyage' }).click();
-  await page.getByRole('button', { name: 'Lieu', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
   await chooseMockPlaceByCoords(dialog, 'Orsay');
   await page
@@ -140,9 +140,9 @@ test('une idée se place dans un jour (onglet), et une étape retourne aux idée
 test('une idée apparaît sur la carte, sans numéro ni trajet', async ({ page }) => {
   await createTripAndOpenDay1(page);
   await addPlace(page, 'Louvre', 'Musée du Louvre');
-  // Plus de bouton « Ajouter une idée » : le bouton « Lieu » de la carte, sur « Tout le voyage ».
+  // Plus de bouton « Ajouter une idée » : le bouton « Ajouter un lieu » de la carte, sur « Tout le voyage ».
   await page.getByRole('tab', { name: 'Tout le voyage' }).click();
-  await page.getByRole('button', { name: 'Lieu', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
   await chooseMockPlaceByCoords(dialog, 'Orsay');
   await page
@@ -213,8 +213,8 @@ test('fenêtre du lieu : latitude et longitude, nouvelle position en cliquant su
   await expect(editor).toBeHidden();
   const banner = page.getByRole('status').filter({ hasText: 'Cliquez sur la carte' });
   await expect(banner).toContainText('« Musée du Louvre »');
-  // Le bouton « Lieu » de la carte est masqué le temps du choix.
-  await expect(page.getByRole('button', { name: 'Lieu', exact: true })).toHaveCount(0);
+  // Le bouton « Ajouter un lieu » de la carte est masqué le temps du choix.
+  await expect(page.getByRole('button', { name: 'Ajouter un lieu', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(editor).toBeVisible();
   await expect(banner).toHaveCount(0);

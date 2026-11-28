@@ -36,9 +36,10 @@ async function tripWithLouvre(page: Page) {
   await expect(page.locator('.map-marker', { hasText: '1' })).toBeVisible();
 }
 
-const searchButton = (page: Page) => page.getByRole('button', { name: 'Rechercher', exact: true });
+const searchButton = (page: Page) =>
+  page.getByRole('button', { name: 'Rechercher un lieu', exact: true });
 
-/** Ouvre « Rechercher » et saisit `query` ; renvoie le panneau. */
+/** Ouvre « Rechercher un lieu » et saisit `query` ; renvoie le panneau. */
 async function searchFor(page: Page, query: string) {
   await searchButton(page).click();
   const panel = page.getByRole('region', { name: 'Rechercher' });
@@ -48,7 +49,7 @@ async function searchFor(page: Page, query: string) {
 
 const menuOf = (page: Page, name: string) => page.getByRole('menu', { name, exact: true });
 
-test('outils de la carte : Lieu, Explorer la zone et Rechercher alignés à gauche', async ({
+test('outils de la carte : Explorer la zone, Rechercher un lieu et Ajouter un lieu alignés à gauche', async ({
   page,
 }) => {
   await tripWithLouvre(page);
@@ -57,8 +58,10 @@ test('outils de la carte : Lieu, Explorer la zone et Rechercher alignés à gauc
     0,
   );
   const map = page.getByTestId('trip-map');
-  const tools = map.getByRole('button', { name: /^(Lieu|Explorer la zone|Rechercher)$/ });
-  await expect(tools).toHaveText(['Lieu', 'Explorer la zone', 'Rechercher']);
+  const tools = map.getByRole('button', {
+    name: /^(Ajouter un lieu|Explorer la zone|Rechercher un lieu)$/,
+  });
+  await expect(tools).toHaveText(['Explorer la zone', 'Rechercher un lieu', 'Ajouter un lieu']);
   const mapBox = (await map.boundingBox())!;
   const firstBox = (await tools.first().boundingBox())!;
   expect(firstBox.x - mapBox.x).toBeLessThan(40);

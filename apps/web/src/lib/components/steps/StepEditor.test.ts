@@ -207,7 +207,7 @@ describe('StepEditor · randonnée', () => {
   });
 });
 
-describe('StepEditor en création (bouton « Lieu » de la carte)', () => {
+describe('StepEditor en création (bouton « Ajouter un lieu » de la carte)', () => {
   /** Lieu choisi à l'étape précédente, en brouillon d'étape (sans identifiant). */
   const draft = () =>
     makeStep({

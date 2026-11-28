@@ -31,7 +31,7 @@
     /** Étape modifiée ; en création, brouillon tiré du lieu choisi (sans identifiant). */
     step: Step;
     days: Day[];
-    /** `create` : fenêtre « Nouveau lieu » (bouton « Lieu » de la carte). */
+    /** `create` : fenêtre « Nouveau lieu » (bouton « Ajouter un lieu » de la carte). */
     mode?: 'edit' | 'create';
     /** Modification : les champs changés (obligatoire hors création). */
     onSave?: (patch: StepPatch) => Promise<void>;

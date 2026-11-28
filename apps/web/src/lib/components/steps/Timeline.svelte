@@ -22,6 +22,8 @@
     after?: Snippet<[string]>;
     /** Horaires calculés, par clé d'étape. */
     times?: Map<string, ScheduledItem>;
+    /** Taille « Compact » : étapes et dossiers au format des idées (trajets et temps libre gardés). */
+    dense?: boolean;
   }
 
   let {
@@ -35,6 +37,7 @@
     onDrop,
     after,
     times = new Map(),
+    dense = false,
   }: Props = $props();
 
   /** Étapes et dossiers à la racine du jour (sans les séjours), dans l'ordre. */
@@ -57,8 +60,8 @@
     <p>Aucune étape pour ce jour.</p>
     {#if canEdit}
       <p class="muted">
-        Ajoute un lieu avec le bouton « Lieu » de la carte, ou glisse ici une idée, une étape d’un
-        autre jour ou un fichier GPX.
+        Ajoute un lieu avec le bouton « Ajouter un lieu » de la carte, ou glisse ici une idée, une
+        étape d’un autre jour ou un fichier GPX.
       </p>
       <DropZone
         label="Déposer dans ce jour"
@@ -91,6 +94,7 @@
             step={item.step}
             label={labels.get(item.step.id) ?? null}
             {canEdit}
+            {dense}
             highlighted={highlighted === item.step.id}
             time={times.get(item.step.id) ?? null}
             {onEdit}
@@ -107,6 +111,7 @@
             {onContextMenu}
             {after}
             {times}
+            {dense}
             onDropInto={(id, index) => onDrop(id, { parentId: item.group.id, index })}
           />
           <!-- Comme pour une étape : le trajet vers la suite se place entre le dossier et elle. -->

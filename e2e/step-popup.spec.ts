@@ -197,9 +197,9 @@ test('clic sur un trajet : la carte cadre le tracé et ouvre sa popup (infos, Mo
 
 test('clic sur une idée qui a un lieu : zoom et popup « … · Idée »', async ({ page }) => {
   await tripWithTwoPlaces(page);
-  // Plus de bouton « Ajouter une idée » : le bouton « Lieu » de la carte, sur « Tout le voyage ».
+  // Plus de bouton « Ajouter une idée » : le bouton « Ajouter un lieu » de la carte, sur « Tout le voyage ».
   await page.getByRole('tab', { name: 'Tout le voyage' }).click();
-  await page.getByRole('button', { name: 'Lieu', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
   await chooseMockPlaceByCoords(dialog, 'Eiffel');
   await page
