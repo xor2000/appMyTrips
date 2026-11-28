@@ -21,7 +21,7 @@
 ## Décisions et pourquoi
 
 - Le dossier `styles/themes/` est gardé avec le seul `carnet.css` : les couleurs restent séparées des tokens, et un thème pourra revenir sans tout redécouper.
-- Pas de nettoyage de l'ancienne clé `mytrips.theme` du `localStorage` : elle n'est plus lue ; un e2e vérifie qu'une valeur `pastel-dark` restée là n'a aucun effet.
+- Ancienne clé `mytrips.theme` : d'abord laissée telle quelle (plus lue). Puis, à la demande de l'utilisateur (PR suivante), le script en ligne de `app.html` l'efface à chaque chargement (`localStorage.removeItem`, dans le `try` existant). Testé en unitaire (`styles.test.ts` exécute le script de `app.html` avec un stockage factice : clé effacée, taille d'affichage toujours appliquée) et en e2e (`theme.spec.ts` : clé `pastel-dark` ignorée puis absente après rechargement).
 - Les limites connues « un changement de thème ne recolore les tracés / pastilles qu'au dessin suivant » sont retirées de la spécification : il n'y a plus de changement de thème possible.
 
 ## Bugs et pièges rencontrés
@@ -43,7 +43,7 @@
 ## Revue
 
 - Auto-revue : sélecteurs CSS devenus inutiles dans le menu du profil retirés (signalés par svelte-check) ; rien d'autre.
-- Revue indépendante : 0 bloquant, 0 important, 4 mineurs. Toutes les variables lues par les composants sont bien définies sur `:root` ; plus aucun reste du système de thèmes. Corrigés : une espace avant un point dans la spécification, une ligne trop longue dans `CLAUDE.md`, « 24 thèmes » des illustrations renommé « 24 sujets » (confusion possible avec le thème visuel). Non retenu : effacer `mytrips.theme` du `localStorage` au chargement (facultatif, la clé est sans effet).
+- Revue indépendante : 0 bloquant, 0 important, 4 mineurs. Toutes les variables lues par les composants sont bien définies sur `:root` ; plus aucun reste du système de thèmes. Corrigés : une espace avant un point dans la spécification, une ligne trop longue dans `CLAUDE.md`, « 24 thèmes » des illustrations renommé « 24 sujets » (confusion possible avec le thème visuel). Effacer `mytrips.theme` du `localStorage` au chargement : d'abord non retenu (facultatif), puis fait à la demande de l'utilisateur.
 
 ## Reste à faire
 
