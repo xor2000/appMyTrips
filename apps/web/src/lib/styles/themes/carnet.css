@@ -1,9 +1,10 @@
 /*
  * Thème « Carnet clair » (direction A de la maquette de l'étude) : cartes blanches à filet fin,
  * icônes de type sur fond teinté, trajets en bandes grises, rayons plus petits.
- * Activé par `data-theme="carnet"` sur <html> (ou sur un élément : aperçu). Thème clair uniquement.
+ * Seul thème de l'application (les thèmes Pastel ludique et le choix du thème ont été retirés le
+ * 28/11/2026) : appliqué à toute la page. Thème clair uniquement.
  */
-[data-theme='carnet'] {
+:root {
   --bg: #f4f6f6;
   --surface: #ffffff;
   --surface-2: #eef1f1;

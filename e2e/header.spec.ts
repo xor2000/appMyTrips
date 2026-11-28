@@ -45,9 +45,8 @@ test('en-tête : logo et nom de l’application, menu du profil', async ({ page 
 
   await accountButton(page, DEV_EMAIL).click();
   const menu = page.getByRole('menu');
-  await expect(menu.getByRole('group', { name: 'Thème' }).getByRole('menuitemradio')).toHaveCount(
-    4,
-  );
+  // Un seul thème (Carnet clair) : plus de choix dans le menu.
+  await expect(menu.getByRole('group', { name: 'Thème' })).toHaveCount(0);
   await menu.getByRole('menuitem', { name: 'Paramètres' }).click();
   await expect(page).toHaveURL(/\/compte$/);
   await expect(menu).toHaveCount(0);

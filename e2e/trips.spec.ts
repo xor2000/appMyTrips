@@ -79,8 +79,10 @@ test('beaucoup de jours : pas de barre de défilement, des flèches pour avancer
   await next.click();
   await expect(prev).toBeEnabled();
   await expect(first).not.toBeInViewport();
-  for (let i = 0; i < 20 && (await next.isEnabled()); i++) {
-    await next.click();
+  // La flèche peut se désactiver entre la vérification et le clic (fin du défilement doux) : un
+  // clic sans délai l'attendrait jusqu'à la fin du test. Délai court, échec ignoré.
+  for (let i = 0; i < 30 && (await next.isEnabled()); i++) {
+    await next.click({ timeout: 1000 }).catch(() => {});
     await page.waitForTimeout(150);
   }
   await expect(next).toBeDisabled();

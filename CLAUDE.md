@@ -40,10 +40,9 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - Tests : `*.test.ts` à côté du code (core, web) ou dans `apps/api/test/`. Noms de tests en français.
   TDD : écrire les tests d'abord et les voir échouer.
 - Styles : uniquement via les variables CSS. `apps/web/src/lib/styles/tokens.css` (polices,
-  rayons, espacements) et un fichier par thème dans `styles/themes/` (couleurs et variables de
-  forme : `pastel.css` clair et sombre, `carnet.css`). Pas de couleur en dur dans les composants ;
-  un nouveau thème ne doit demander qu'un fichier CSS (plus son entrée dans `lib/theme.ts` et
-  `app.html`).
+  rayons, espacements) et le thème unique « Carnet clair », `styles/themes/carnet.css` sur `:root`
+  (couleurs et variables de forme). Pas de couleur en dur dans les composants. Plus de choix de
+  thème (Pastel ludique et Automatique retirés le 28/11/2026).
 - Dépendances en version exacte (`.npmrc` : `save-exact=true`).
 - Pas de secret dans le dépôt : `wrangler secret put` en production, `apps/api/.dev.vars` en local.
 
@@ -184,9 +183,9 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
   jamais dépendre de ce fichier local : fixer explicitement les bindings concernés
   (ex. `AUTH_SECRET` et `ADMIN_EMAILS` dans `vitest.config.ts`).
 - **Illustrations des voyages** (`apps/web/src/lib/illustrations/`) : SVG dessinés pour le projet,
-  couleurs uniquement `var(--illu-*)` (définies dans chaque fichier de thème), sans attribut `id`.
-  Un nouveau thème demande son identifiant dans `core/illustration` et ses deux fichiers (`scenes/`
-  160 × 100, `pictos/` 48 × 48) ; `illustrations.test.ts` le vérifie. En test, Vitest ne charge pas
-  le CSS (`?raw` vide) : lire les fichiers de thème avec `readFileSync`.
+  couleurs uniquement `var(--illu-*)` (définies dans `carnet.css`), sans attribut `id`. Une
+  nouvelle illustration demande son identifiant dans `core/illustration` et ses deux fichiers
+  (`scenes/` 160 × 100, `pictos/` 48 × 48) ; `illustrations.test.ts` le vérifie. En test, Vitest
+  ne charge pas le CSS (`?raw` vide) : lire `carnet.css` avec `readFileSync`.
 - **Versions** : TypeScript reste en 6.x (`typescript-eslint` n'accepte pas TS 7), Vitest en 4.x
   (exigé par le plugin Cloudflare).

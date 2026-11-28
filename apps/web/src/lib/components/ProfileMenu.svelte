@@ -3,19 +3,12 @@
   import { tick } from 'svelte';
   import { resolve } from '$app/paths';
   import ALargeSmall from 'lucide-svelte/icons/a-large-small';
-  import Check from 'lucide-svelte/icons/check';
   import CircleUserRound from 'lucide-svelte/icons/circle-user-round';
   import LogOut from 'lucide-svelte/icons/log-out';
-  import Monitor from 'lucide-svelte/icons/monitor';
-  import Moon from 'lucide-svelte/icons/moon';
-  import NotebookPen from 'lucide-svelte/icons/notebook-pen';
-  import Palette from 'lucide-svelte/icons/palette';
   import Settings from 'lucide-svelte/icons/settings';
   import ShieldCheck from 'lucide-svelte/icons/shield-check';
-  import Sun from 'lucide-svelte/icons/sun';
   import { signOut } from '#lib/auth/signout.ts';
   import { scale, SCALES, setScale } from '#lib/scale.svelte.ts';
-  import { readTheme, saveTheme, THEMES, type ThemeId } from '#lib/theme.ts';
 
   interface Props {
     /** Utilisateur connecté. */
@@ -24,15 +17,7 @@
 
   let { me }: Props = $props();
 
-  const themeIcons: Record<ThemeId, typeof Monitor> = {
-    auto: Monitor,
-    'pastel-light': Sun,
-    'pastel-dark': Moon,
-    carnet: NotebookPen,
-  };
-
   let open = $state(false);
-  let theme = $state<ThemeId>('auto');
   let error = $state<string | null>(null);
   let busy = $state(false);
   let root: HTMLElement | undefined = $state();
@@ -44,8 +29,6 @@
   }
 
   async function show() {
-    // Relu à chaque ouverture : le thème a pu changer sur « Mon compte ».
-    theme = readTheme();
     error = null;
     open = true;
     await tick();
@@ -55,12 +38,6 @@
   function close(refocus = false) {
     open = false;
     if (refocus) trigger?.focus();
-  }
-
-  function chooseTheme(id: ThemeId) {
-    theme = id;
-    saveTheme(id);
-    close(true);
   }
 
   async function leave() {
@@ -142,27 +119,6 @@
         <span>Connecté</span>
         <strong>{me.email}</strong>
       </p>
-
-      <div role="group" aria-labelledby="profile-menu-theme">
-        <p class="group-label" id="profile-menu-theme">
-          <Palette size={14} aria-hidden="true" /> Thème
-        </p>
-        {#each THEMES as t (t.id)}
-          {@const Icon = themeIcons[t.id]}
-          <button
-            type="button"
-            class="item sub"
-            role="menuitemradio"
-            aria-checked={theme === t.id}
-            tabindex="-1"
-            onclick={() => chooseTheme(t.id)}
-          >
-            <Icon size={16} aria-hidden="true" />
-            <span class="label">{t.label}</span>
-            {#if theme === t.id}<Check size={16} aria-hidden="true" />{/if}
-          </button>
-        {/each}
-      </div>
 
       <!-- Taille d'affichage, comme appMyBank : segments ; le menu reste ouvert pour comparer. -->
       <div class="scale" role="group" aria-labelledby="profile-menu-scale">
@@ -348,10 +304,6 @@
     cursor: pointer;
   }
 
-  .item.sub {
-    padding-left: var(--space-6);
-  }
-
   .item :global(svg) {
     flex: none;
     color: var(--muted);
@@ -361,15 +313,6 @@
   .item:focus-visible {
     background: var(--surface-2);
     outline: none;
-  }
-
-  .item[aria-checked='true'] {
-    color: var(--accent);
-    font-weight: 600;
-  }
-
-  .item[aria-checked='true'] :global(svg) {
-    color: var(--accent);
   }
 
   .item:disabled {

@@ -2,7 +2,6 @@ import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCALE_KEY } from '#lib/scale.svelte.ts';
-import { THEME_KEY } from '#lib/theme.ts';
 import ProfileMenu from './ProfileMenu.svelte';
 
 const signOut = vi.hoisted(() => vi.fn<() => Promise<void>>());
@@ -24,7 +23,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  document.documentElement.removeAttribute('data-theme');
   document.documentElement.style.removeProperty('--zoom');
   vi.unstubAllGlobals();
 });
@@ -51,31 +49,17 @@ describe('ProfileMenu', () => {
     expect(menu.textContent).toContain('alice@example.test');
   });
 
-  it('propose les quatre thèmes, le thème courant coché', async () => {
-    store.set(THEME_KEY, 'pastel-dark');
-    await open();
-    const themes = within(screen.getByRole('group', { name: 'Thème' })).getAllByRole(
-      'menuitemradio',
-    );
-    expect(themes.map((t) => t.textContent?.trim())).toEqual([
+  it('pas de choix de thème : Carnet clair est le seul', async () => {
+    const menu = await open();
+    expect(within(menu).queryByRole('group', { name: 'Thème' })).toBeNull();
+    for (const name of [
       'Automatique',
       'Pastel ludique clair',
       'Pastel ludique sombre',
       'Carnet clair',
-    ]);
-    expect(
-      screen
-        .getByRole('menuitemradio', { name: 'Pastel ludique sombre' })
-        .getAttribute('aria-checked'),
-    ).toBe('true');
-  });
-
-  it('choisir un thème l’applique, le mémorise et ferme le menu', async () => {
-    await open();
-    await fireEvent.click(screen.getByRole('menuitemradio', { name: 'Carnet clair' }));
-    expect(document.documentElement.getAttribute('data-theme')).toBe('carnet');
-    expect(store.get(THEME_KEY)).toBe('carnet');
-    expect(screen.queryByRole('menu')).toBeNull();
+    ]) {
+      expect(within(menu).queryByRole('menuitemradio', { name })).toBeNull();
+    }
   });
 
   it('taille d’affichage 80 / 90 / 100 % en segments, comme appMyBank ; 100 % par défaut', async () => {
@@ -145,7 +129,7 @@ describe('ProfileMenu', () => {
   it('les flèches parcourent les entrées, en boucle', async () => {
     const menu = await open();
     const items = [...menu.querySelectorAll('[role^="menuitem"]')];
-    expect(items).toHaveLength(9);
+    expect(items).toHaveLength(5);
     expect(document.activeElement).toBe(items[0]);
     await fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(items[1]);
