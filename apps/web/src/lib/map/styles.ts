@@ -52,6 +52,37 @@ const SATELLITE_SOURCE: RasterSourceSpecification = {
     'Imagerie : © <a href="https://www.esri.com">Esri</a>, Maxar, Earthstar Geographics et la communauté des utilisateurs SIG',
 };
 
+/**
+ * Calque des sentiers de randonnée balisés (Waymarked Trails, tuiles transparentes) : se pose
+ * sur n'importe quel fond, sous les zones, tracés et lieux de l'appli.
+ */
+export const HIKING_SOURCE: RasterSourceSpecification & { tiles: string[] } = {
+  type: 'raster',
+  tiles: ['https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png'],
+  tileSize: 256,
+  maxzoom: 18,
+  attribution:
+    'Sentiers : © <a href="https://hiking.waymarkedtrails.org" target="_blank" rel="noopener">waymarkedtrails.org</a> (CC-BY-SA) · Données : © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>',
+};
+
+export const HIKING_LAYER = {
+  id: 'hiking',
+  type: 'raster',
+  source: 'hiking',
+  paint: { 'raster-opacity': 0.9 },
+} as const satisfies LayerSpecification;
+
+/**
+ * Couche avant laquelle insérer un calque : la première dont la source appartient à l'appli
+ * (zones, tracés, lieux), pour que le calque reste dessous ; aucune (tout en haut) sinon.
+ */
+export function overlayBeforeId(
+  layers: readonly { id: string; source?: unknown }[],
+  appSources: readonly string[],
+): string | undefined {
+  return layers.find((l) => typeof l.source === 'string' && appSources.includes(l.source))?.id;
+}
+
 export type MapStyleId = 'plan' | 'osmfr' | 'topo' | 'satellite';
 
 /** Le satellite part du style Liberty (libellés et routes), transformé par `transformFor`. */

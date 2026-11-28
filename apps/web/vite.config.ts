@@ -88,6 +88,16 @@ export default defineConfig({
               },
             },
             {
+              // Calque des sentiers de randonnée (Waymarked Trails).
+              urlPattern: /^https:\/\/tile\.waymarkedtrails\.org\/hiking\//,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'hiking-tiles',
+                expiration: { maxEntries: 5000, maxAgeSeconds: 60 * 24 * 3600 },
+                cacheableResponse: { statuses: [0, 200] },
+              },
+            },
+            {
               // Imagerie satellite Esri (fond « Satellite »).
               urlPattern:
                 /^https:\/\/server\.arcgisonline\.com\/ArcGIS\/rest\/services\/World_Imagery\//,
