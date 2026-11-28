@@ -1,5 +1,6 @@
 <script lang="ts">
   import { sortByPosition, type GroupItem, type Step } from '@mytrips/core';
+  import FileUp from 'lucide-svelte/icons/file-up';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
   import Lightbulb from 'lucide-svelte/icons/lightbulb';
   import type { MenuPoint } from '#lib/steps/contextMenu.ts';
@@ -15,12 +16,15 @@
     highlighted: string | null;
     /** Bouton « Nouveau dossier d'idées » de l'en-tête. */
     onAddGroup: () => void;
+    /** Bouton « Importer depuis Google My Maps » de l'en-tête. */
+    onImport: () => void;
     onEdit: (step: Step) => void;
     onContextMenu: (step: Step, point: MenuPoint) => void;
     onDrop: (stepId: string, target: DropTarget) => void;
   }
 
-  let { ideas, canEdit, highlighted, onAddGroup, onEdit, onContextMenu, onDrop }: Props = $props();
+  let { ideas, canEdit, highlighted, onAddGroup, onImport, onEdit, onContextMenu, onDrop }: Props =
+    $props();
 
   /** Racines triées ; un dossier porte ses idées, triées elles aussi. */
   const roots = $derived(
@@ -49,13 +53,21 @@
   <header>
     <h3 id="ideas-title"><Lightbulb size={16} /> Idées</h3>
     {#if canEdit}
-      <button
-        type="button"
-        class="icon-btn add"
-        aria-label="Nouveau dossier d’idées"
-        title="Nouveau dossier d’idées"
-        onclick={onAddGroup}><FolderPlus size={17} aria-hidden="true" /></button
-      >
+      <div class="tools">
+        <button
+          type="button"
+          class="icon-btn add"
+          aria-label="Importer depuis Google My Maps"
+          title="Importer depuis Google My Maps"
+          onclick={onImport}><FileUp size={17} aria-hidden="true" /></button
+        ><button
+          type="button"
+          class="icon-btn add"
+          aria-label="Nouveau dossier d’idées"
+          title="Nouveau dossier d’idées"
+          onclick={onAddGroup}><FolderPlus size={17} aria-hidden="true" /></button
+        >
+      </div>
     {/if}
   </header>
   {#if roots.length === 0}
@@ -126,6 +138,11 @@
     align-items: center;
     gap: var(--space-2);
     font-size: 16px;
+  }
+
+  .tools {
+    display: flex;
+    gap: var(--space-1);
   }
 
   .add {

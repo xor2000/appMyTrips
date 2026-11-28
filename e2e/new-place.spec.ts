@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { clickMapAt, type MapTestWindow } from './map-helpers';
-import { addPlaceViaMap } from './place-helpers';
+import { addPlaceViaMap, chooseMockPlaceByCoords } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -55,14 +55,16 @@ test('plus de boutons d’ajout sous les lieux du jour, dans les deux affichages
   }
 });
 
-test('bouton « Lieu » : rechercher, compléter dans « Nouveau lieu », ajouter au jour', async ({
+test('bouton « Lieu » : plus de recherche ; coordonnées, compléter dans « Nouveau lieu », ajouter au jour', async ({
   page,
 }) => {
   await tripOnDay1(page);
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Louvre');
-  await dialog.getByRole('button', { name: /Musée du Louvre/ }).click();
+  // La recherche par nom passe par l'outil « Rechercher » de la carte.
+  await expect(dialog.getByRole('searchbox')).toHaveCount(0);
+  await expect(dialog.getByRole('radio')).toHaveCount(0);
+  await chooseMockPlaceByCoords(dialog, 'Louvre');
 
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await expect(form.getByLabel('Nom du lieu')).toHaveValue('Musée du Louvre');
@@ -77,34 +79,44 @@ test('coordonnées GPS saisies : lieu situé, rangé dans les idées', async ({ 
   await tripOnDay1(page);
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByText('Coordonnées', { exact: true }).click();
-  await dialog.getByLabel('Latitude').fill('48.8584, 2.2945');
+  await dialog.getByLabel('Latitude').fill('48.85, 2.3');
   await dialog.getByRole('button', { name: 'Utiliser ce point' }).click();
 
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   // Nom du lieu le plus proche (géocodage inverse factice), point saisi.
   await expect(form.getByLabel('Nom du lieu')).toHaveValue('Lieu sur la carte');
-  await expect(form.getByLabel('Latitude')).toHaveValue('48.858400');
-  await expect(form.getByLabel('Longitude')).toHaveValue('2.294500');
+  await expect(form.getByLabel('Latitude')).toHaveValue('48.850000');
+  await expect(form.getByLabel('Longitude')).toHaveValue('2.300000');
   await form.getByLabel(/^Jour/).selectOption({ label: 'Idées (pas encore placé)' });
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(ideas(page).getByTestId('step-card')).toContainText(['Lieu sur la carte']);
 });
 
-test('choisir sur la carte : fenêtre masquée, clic sur la carte, puis « Nouveau lieu »', async ({
+test('« Choisir sur la carte » : choix lancé aussitôt, clic sur la carte, puis « Nouveau lieu »', async ({
   page,
 }) => {
   await tripOnDay1(page);
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByText('Sur la carte', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Choisir sur la carte' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('status').filter({ hasText: 'Cliquez sur la carte' })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => typeof (window as MapTestWindow).__mapProjectForTests))
     .toBe('function');
-  await clickMapAt(page, [2.3376, 48.8606]);
+  // Carte immobile (cadrage initial terminé) avant de cliquer : sinon le clic peut se perdre.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const project = (window as MapTestWindow).__mapProjectForTests!;
+        const before = project([2.3377, 48.8607]);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const after = project([2.3377, 48.8607]);
+        return before.x === after.x && before.y === after.y;
+      }),
+    )
+    .toBe(true);
+  await clickMapAt(page, [2.3377, 48.8607]);
 
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await expect(form.getByLabel('Nom du lieu')).toHaveValue('Lieu sur la carte');
@@ -118,8 +130,7 @@ test('catégorie « Séjour » : un séjour de 2 nuits, en fin de J1, dans J2 et
   await tripOnDay1(page);
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Hôtel des Arts');
-  await dialog.getByRole('button', { name: /Hôtel des Arts/ }).click();
+  await chooseMockPlaceByCoords(dialog, 'Hôtel des Arts');
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await form.getByText('Séjour', { exact: true }).click();
   await expect(form.getByLabel('Arrivée le')).toHaveValue('2026-07-10');
@@ -138,8 +149,7 @@ test('catégorie « Randonnée » : GPX importé dès la création', async ({ pa
   await tripOnDay1(page);
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Louvre');
-  await dialog.getByRole('button', { name: /Musée du Louvre/ }).click();
+  await chooseMockPlaceByCoords(dialog, 'Louvre');
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await form.getByText('Randonnée', { exact: true }).click();
   await form.getByLabel('Importer un GPX').setInputFiles({
@@ -158,8 +168,7 @@ test('« Lieu » sur « Tout le voyage » : le nouveau lieu va dans les idées',
   await page.getByRole('tab', { name: 'Tout le voyage' }).click();
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Orsay');
-  await dialog.getByRole('button', { name: /Musée d’Orsay/ }).click();
+  await chooseMockPlaceByCoords(dialog, 'Orsay');
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await expect(form.getByLabel(/^Jour/)).toHaveValue('');
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addPlaceViaMap } from './place-helpers';
+import { addPlaceViaMap, chooseMockPlaceByCoords } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -65,8 +65,7 @@ test('survol d’un lieu ou d’un séjour (jour, idées) : rien n’est mis en 
   // Séjour d'un jour.
   await page.getByRole('button', { name: 'Lieu', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
-  await dialog.getByRole('searchbox', { name: 'Rechercher un lieu' }).fill('Hôtel des Arts');
-  await dialog.getByRole('button', { name: /Hôtel des Arts/ }).click();
+  await chooseMockPlaceByCoords(dialog, 'Hôtel des Arts');
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await form.getByText('Séjour', { exact: true }).click();
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();

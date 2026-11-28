@@ -75,6 +75,7 @@
     <button
       type="button"
       class="main"
+      title={dense ? step.name : undefined}
       onclick={() => onEdit(step)}
       onkeydown={(e) => {
         const point = contextMenuKey(e);
@@ -89,7 +90,9 @@
            « nom type… »), puis l'horaire à droite. -->
       <span class="text">
         <span class="name">{step.name}</span>
-        <span class="meta">
+        <!-- Variante compacte : nom seul à l'écran, comme une liste My Maps ; type et durée gardés
+             pour les lecteurs d'écran. -->
+        <span class="meta" class:visually-hidden={dense}>
           {#if step.kind === 'group'}
             Dossier
           {:else}
@@ -127,8 +130,9 @@
 </div>
 
 <style>
-  .card[draggable='true'] {
-    cursor: grab;
+  /* Main au survol, comme sur les trajets : un clic ouvre le lieu (le glisser reste possible). */
+  .card {
+    cursor: pointer;
   }
 
   .box {
@@ -181,14 +185,42 @@
     cursor: inherit;
   }
 
-  /* Variante compacte (idées) : icône et marges réduites. */
+  /*
+   * Variante compacte (idées), inspirée des listes de Google My Maps : lignes fines sans cadre,
+   * icône colorée sans pastille, nom seul ; fond léger au survol et pour la mise en évidence.
+   */
+  .dense .box {
+    border-color: transparent;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    box-shadow: none;
+    transition: background-color 0.12s;
+  }
+
+  .dense .box:hover,
+  .card.dense.highlighted .box {
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+    box-shadow: none;
+  }
+
   .dense .main {
-    padding: 2px var(--space-3) 2px 4px;
+    gap: 6px;
+    padding: 1px var(--space-2) 1px 2px;
   }
 
   .dense .icon {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
+    background: transparent;
+    color: var(--c);
+  }
+
+  .dense .name {
+    font: 500 13px var(--font-body);
+  }
+
+  .card.dense.highlighted .name {
+    font-weight: 700;
   }
 
   .icon {

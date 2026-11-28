@@ -4,12 +4,15 @@ import {
   StayPatch,
   StepCreate,
   GpxData,
+  IdeasImport,
+  defaultDuration,
   StepPatch,
   hikeDurationMin,
   keysBetween,
   sortByPosition,
 } from '@mytrips/core';
 import type { Context, Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { pruneStaleLegs } from '../db/legs';
 import { getStep, getSteps } from '../db/steps';
 import { dayBelongsToTrip, lastPosition, parentIsValid, planStepUpdate, timezoneAt } from './plans';
@@ -21,8 +24,12 @@ import {
   requireVersion,
   versionConflict,
   writeWithVersion,
+  jsonChunks,
   type TripsEnv,
 } from './shared';
+
+/** Taille maximale (octets) d'un lot de lieux importés, sous la limite D1 de 2 Mo par valeur. */
+const IMPORT_CHUNK_BYTES = 1_000_000;
 
 /** Voyage complet après une écriture, trajets devenus caducs retirés. */
 async function snapshot(c: Context<TripsEnv>, status: 200 | 201 = 200) {
@@ -102,6 +109,95 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
     if (!ok) return versionConflict(c, id);
     return snapshot(c, 201);
   });
+
+  /**
+   * Import groupé dans les idées (Google My Maps, analysé dans le navigateur) : un dossier
+   * d'idées existant, la racine, ou un nouveau dossier créé dans la même écriture. Les lieux sont
+   * insérés par une seule requête (`json_each`) : D1 limite le nombre de paramètres par requête
+   * et le nombre de requêtes par invocation.
+   */
+  trips.post(
+    '/:id/steps/import',
+    access('write'),
+    // 500 lieux aux notes pleines (2000 caractères) tiennent dans 4 Mo de JSON.
+    bodyLimit({ maxSize: 4 * 1024 * 1024, onError: (c) => c.json({ error: 'too_large' }, 413) }),
+    async (c) => {
+      const id = c.req.param('id');
+      const db = c.env.DB;
+      const body = await parseBody(c, IdeasImport);
+      if ('error' in body) return body.error;
+      const expected = requireVersion(c);
+      if (expected instanceof Response) return expected;
+
+      const { parentId, newGroup, places } = body.data;
+      if (!(await parentIsValid(db, id, parentId, 'step', null))) {
+        return c.json({ error: 'invalid_parent' }, 400);
+      }
+      const groupId = newGroup ? crypto.randomUUID() : null;
+      const targetId = groupId ?? parentId;
+      /** Dernière position parmi des frères d'idées (racine ou dossier). */
+      const lastIn = async (parent: string | null) =>
+        (
+          await db
+            .prepare(
+              'SELECT MAX(position) AS last FROM steps WHERE trip_id = ? AND day_id IS NULL AND parent_id IS ?',
+            )
+            .bind(id, parent)
+            .first<{ last: string | null }>()
+        )?.last ?? null;
+      // Nouveau dossier en fin de racine des idées, ses lieux à partir de zéro ; sinon à la suite.
+      const groupPosition = groupId ? keysBetween(await lastIn(null), null, 1)[0] : null;
+      const last = groupId ? null : await lastIn(parentId);
+      const positions = keysBetween(last, null, places.length);
+      const rows = places.map((p, i) => ({
+        id: crypto.randomUUID(),
+        position: positions[i],
+        name: p.name,
+        lat: p.lat,
+        lng: p.lng,
+        tz: timezoneAt(p.lat, p.lng),
+        notes: p.notes,
+      }));
+      const ts = now();
+
+      const ok = await writeWithVersion(db, id, expected, null, (guard, g) => {
+        const statements: D1PreparedStatement[] = [];
+        if (newGroup && groupId) {
+          statements.push(
+            db
+              .prepare(
+                `INSERT INTO steps (id, trip_id, day_id, parent_id, position, kind, type, name,
+                 duration_min, notes, use_elevation, duration_manual, created_at, updated_at)
+               SELECT ?, ?, NULL, NULL, ?, 'group', NULL, ?, 0, '', 0, 0, ?, ?
+               WHERE ${guard}`,
+              )
+              .bind(groupId, id, groupPosition, newGroup.name, ts, ts, ...g),
+          );
+        }
+        // Lots de 1 Mo au plus : D1 refuse une valeur liée de plus de 2 Mo (notes longues).
+        for (const chunk of jsonChunks(rows, IMPORT_CHUNK_BYTES)) {
+          statements.push(
+            db
+              .prepare(
+                `INSERT INTO steps (id, trip_id, day_id, parent_id, position, kind, type, name, lat,
+                 lng, duration_min, timezone, notes, use_elevation, duration_manual, created_at,
+                 updated_at)
+               SELECT json_extract(value, '$.id'), ?, NULL, ?, json_extract(value, '$.position'),
+                 'step', 'other', json_extract(value, '$.name'), json_extract(value, '$.lat'),
+                 json_extract(value, '$.lng'), ?, json_extract(value, '$.tz'),
+                 json_extract(value, '$.notes'), 0, 0, ?, ?
+               FROM json_each(?)
+               WHERE ${guard}`,
+              )
+              .bind(id, targetId, defaultDuration('other'), ts, ts, chunk, ...g),
+          );
+        }
+        return statements;
+      });
+      if (!ok) return versionConflict(c, id);
+      return snapshot(c, 201);
+    },
+  );
 
   trips.patch('/:id/steps/:stepId', access('write'), async (c) => {
     const id = c.req.param('id');

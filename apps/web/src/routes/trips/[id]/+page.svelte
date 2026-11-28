@@ -11,9 +11,11 @@
     tripBboxes,
     resolveDayBounds,
     scheduleDay,
+    sortByPosition,
     type BatchOp,
     type Day,
     type Fix,
+    type IdeasImportInput,
     type Leg,
     type LegMode,
     type LegPatch,
@@ -39,6 +41,7 @@
     putGpx,
     createStay,
     createStep,
+    importIdeas,
     deleteLeg,
     createInvitation,
     deleteMember,
@@ -116,9 +119,10 @@
   import SearchPanel from '#lib/components/places/SearchPanel.svelte';
   import LegEditor from '#lib/components/legs/LegEditor.svelte';
   import LegTile from '#lib/components/legs/LegTile.svelte';
-  import NewPlaceDialog, { type NewPlaceTab } from '#lib/components/steps/NewPlaceDialog.svelte';
+  import NewPlaceDialog from '#lib/components/steps/NewPlaceDialog.svelte';
   import DeleteGroupDialog from '#lib/components/steps/DeleteGroupDialog.svelte';
   import GroupDialog, { type GroupValues } from '#lib/components/steps/GroupDialog.svelte';
+  import ImportMyMapsDialog from '#lib/components/steps/ImportMyMapsDialog.svelte';
   import IdeasPanel from '#lib/components/steps/IdeasPanel.svelte';
   import StayDialog, { type StayValues } from '#lib/components/steps/StayDialog.svelte';
   import StepEditor, { type NewPlaceResult } from '#lib/components/steps/StepEditor.svelte';
@@ -149,11 +153,11 @@
   /** Modification de période en attente de confirmation (jours non vides à supprimer). */
   let pendingPeriod = $state<{ values: TripFormValues; dates: string[] } | null>(null);
   /**
-   * Fenêtre d'ajout ouverte : choix d'un nouveau lieu (bouton « Lieu » de la carte, onglet de
-   * départ), ou dossier (jour de l'en-tête, ou idées).
+   * Fenêtre d'ajout ouverte : choix d'un nouveau lieu (bouton « Lieu » de la carte), dossier
+   * (jour de l'en-tête, ou idées) ou import Google My Maps (idées).
    */
   let adding = $state<
-    { kind: 'place'; tab: NewPlaceTab } | { kind: 'group'; dayId: string | null } | null
+    { kind: 'place' } | { kind: 'group'; dayId: string | null } | { kind: 'import' } | null
   >(null);
   /** Lieu choisi, à compléter dans la fenêtre « Nouveau lieu » (étape, idée ou séjour). */
   let newPlace = $state<Place | null>(null);
@@ -445,9 +449,9 @@
   /** La carte est affichée (pas en « Plein écran » sur la timeline) : choix d'un point possible. */
   const mapVisible = $derived(layout !== 'board' || boardMode === 'map');
 
-  /** Bouton « Lieu » ou recherche de la carte : choix du lieu (recherche, carte, coordonnées). */
-  function openNewPlace(tab: NewPlaceTab = 'search') {
-    adding = { kind: 'place', tab };
+  /** Bouton « Lieu » de la carte : choix du lieu (sur la carte ou par coordonnées). */
+  function openNewPlace() {
+    adding = { kind: 'place' };
   }
 
   /**
@@ -566,6 +570,20 @@
   async function addGroup(values: GroupValues) {
     const dayId = adding?.kind === 'group' ? adding.dayId : selectedDay;
     await apply(() => createStep(id, version(), { dayId, kind: 'group', ...values }));
+    adding = null;
+  }
+
+  /** Dossiers d'idées (racines sans jour) : destinations d'un import My Maps. */
+  const ideaGroups = $derived(
+    sortByPosition(ideas.filter((s) => s.kind === 'group' && s.parentId === null)).map((g) => ({
+      id: g.id,
+      name: g.name,
+    })),
+  );
+
+  /** Import Google My Maps : tous les lieux en une écriture, dans la destination choisie. */
+  async function importMyMaps(payload: IdeasImportInput) {
+    await apply(() => importIdeas(id, version(), payload));
     adding = null;
   }
 
@@ -1326,6 +1344,7 @@
           {canEdit}
           highlighted={highlighted ?? selectedKey}
           onAddGroup={() => (adding = { kind: 'group', dayId: null })}
+          onImport={() => (adding = { kind: 'import' })}
           onEdit={openStep}
           onContextMenu={openContextMenu}
           onDrop={drop}
@@ -1356,7 +1375,7 @@
         searching={sidePanel === 'search'}
         onToggleSearch={online ? () => toggleSidePanel('search') : undefined}
         onOffline={online ? openOffline : undefined}
-        onAddPlace={canEdit ? () => openNewPlace('search') : undefined}
+        onAddPlace={canEdit ? openNewPlace : undefined}
         lines={legLines}
         placing={placing
           ? { label: placing.label, onPlace: endPlacing, onCancel: () => endPlacing(null) }
@@ -1521,9 +1540,7 @@
 
   {#if adding?.kind === 'place'}
     <NewPlaceDialog
-      {search}
       locate={findPlaceAt}
-      initialTab={adding.tab}
       onPickOnMap={mapVisible ? () => pickOnMap('le nouveau lieu') : undefined}
       onChoose={chooseNewPlace}
       onClose={() => (adding = null)}
@@ -1545,6 +1562,14 @@
 
   {#if adding?.kind === 'group'}
     <GroupDialog onSave={addGroup} onClose={() => (adding = null)} />
+  {/if}
+
+  {#if adding?.kind === 'import'}
+    <ImportMyMapsDialog
+      groups={ideaGroups}
+      onImport={importMyMaps}
+      onClose={() => (adding = null)}
+    />
   {/if}
 
   {#if editingStay}

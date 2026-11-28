@@ -173,4 +173,20 @@ describe('StepCard', () => {
     setup({ canEdit: false });
     expect(screen.getByTestId('step-card').getAttribute('draggable')).toBe('false');
   });
+
+  it('variante compacte (idées) : une ligne fine, nom seul visible (type et durée pour les lecteurs d’écran), nom complet en infobulle', () => {
+    setup({ dense: true });
+    const card = screen.getByTestId('step-card');
+    expect(card.classList.contains('dense')).toBe(true);
+    const meta = card.querySelector('.meta')!;
+    expect(meta.classList.contains('visually-hidden')).toBe(true);
+    const main = screen.getByRole('button', { name: /Musée du Louvre Musée/ });
+    expect(main.getAttribute('title')).toBe('Musée du Louvre');
+  });
+
+  it('variante normale : type et durée visibles', () => {
+    setup();
+    const meta = screen.getByTestId('step-card').querySelector('.meta')!;
+    expect(meta.classList.contains('visually-hidden')).toBe(false);
+  });
 });
