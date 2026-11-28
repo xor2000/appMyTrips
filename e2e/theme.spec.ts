@@ -24,10 +24,13 @@ test('un seul thème, « Carnet clair » : aucun choix, ni sur Mon compte ni dan
   );
 });
 
-test('un ancien thème mémorisé (Pastel sombre) est ignoré', async ({ page }) => {
+test('un ancien thème mémorisé (Pastel sombre) est ignoré, puis effacé au chargement', async ({
+  page,
+}) => {
   await page.goto('/compte');
   await page.evaluate(() => localStorage.setItem('mytrips.theme', 'pastel-dark'));
   await page.reload();
   await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   await expect.poll(() => bodyBackground(page)).toBe('rgb(244, 246, 246)');
+  expect(await page.evaluate(() => localStorage.getItem('mytrips.theme'))).toBeNull();
 });
