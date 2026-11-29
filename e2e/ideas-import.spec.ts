@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { addPlaceViaMap } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
@@ -37,8 +37,17 @@ async function tripOnDay1(page: Page) {
   await page.getByRole('tab', { name: /J1/ }).click();
 }
 
-async function importCsv(page: Page) {
-  await ideas(page).getByRole('button', { name: 'Importer depuis Google My Maps' }).click();
+/** Encart sous la barre du temps du jour affiché (tailles, Google My Maps, nouveau dossier). */
+const dayTools = (page: Page) => page.getByTestId('day-under-bar').first();
+
+/** Menu « Google My Maps » (idées ou jour), puis l'entrée choisie. */
+async function myMaps(scope: Locator, page: Page, action: RegExp) {
+  await scope.getByRole('button', { name: 'Google My Maps' }).click();
+  await page.getByRole('menuitem', { name: action }).click();
+}
+
+async function importCsv(page: Page, scope = ideas(page)) {
+  await myMaps(scope, page, /Importer depuis Google My Maps/);
   const dialog = page.getByRole('dialog', { name: 'Importer depuis Google My Maps' });
   await dialog.getByLabel(/Fichier exporté/).setInputFiles({
     name: 'Bruxelles- Parcours BD.csv',
@@ -116,4 +125,49 @@ test('idées en lignes fines (nom seul) ; curseur « main » sur les lieux, comm
       'pointer',
     );
   }
+});
+
+test('import My Maps dans un jour : bouton de l’encart du jour, lieux à la fin du jour', async ({
+  page,
+}) => {
+  await tripOnDay1(page);
+  const dialog = await importCsv(page, dayTools(page));
+  await expect(dialog.getByText(/ajoutés à la fin de/)).toBeVisible();
+  await dialog.getByLabel('Importer dans').selectOption({ label: 'Le jour, sans dossier' });
+  await dialog.getByRole('button', { name: 'Importer', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByTestId('day-timeline').getByTestId('step-card')).toHaveCount(6);
+  await expect(ideas(page).getByTestId('step-card')).toHaveCount(0);
+});
+
+test('export My Maps : fichier KML des idées, puis du jour numéroté', async ({ page }) => {
+  await tripOnDay1(page);
+  await (await importCsv(page)).getByRole('button', { name: 'Importer', exact: true }).click();
+  await expect(ideas(page).getByTestId('step-card')).toHaveCount(6);
+
+  await myMaps(ideas(page), page, /Exporter vers Google My Maps/);
+  let dialog = page.getByRole('dialog', { name: 'Exporter vers Google My Maps' });
+  await expect(dialog.getByText('Idées · 6 lieux')).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /Tracés des trajets/ })).toHaveCount(0);
+  let download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Télécharger le KML' }).click();
+  let file = await download;
+  expect(file.suggestedFilename()).toMatch(/-idees.kml$/);
+  let kml = readFileSync(await file.path(), 'utf8');
+  expect(kml).toContain('<kml');
+  // Nom complet du fichier, « & » échappé en XML.
+  expect(kml).toContain('<name>Astérix et Obélix - Goscinny &amp; Uderzo</name>');
+  await expect(dialog).toHaveCount(0);
+
+  await addPlaceViaMap(page, 'Louvre', 'Musée du Louvre');
+  await myMaps(dayTools(page), page, /Exporter vers Google My Maps/);
+  dialog = page.getByRole('dialog', { name: 'Exporter vers Google My Maps' });
+  await dialog.getByRole('checkbox', { name: /Numéroter/ }).check();
+  download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Télécharger le KML' }).click();
+  file = await download;
+  expect(file.suggestedFilename()).toMatch(/-2026-07-10.kml$/);
+  kml = readFileSync(await file.path(), 'utf8');
+  expect(kml).toContain('<name>1. Musée du Louvre</name>');
+  expect(kml).not.toContain('Astérix');
 });

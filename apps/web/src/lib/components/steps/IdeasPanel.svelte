@@ -1,12 +1,12 @@
 <script lang="ts">
   import { sortByPosition, type GroupItem, type Step } from '@mytrips/core';
-  import FileUp from 'lucide-svelte/icons/file-up';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
   import Lightbulb from 'lucide-svelte/icons/lightbulb';
   import type { MenuPoint } from '#lib/steps/contextMenu.ts';
   import type { DropTarget } from '#lib/steps/dnd.svelte.ts';
   import DropZone from './DropZone.svelte';
   import GroupCard from './GroupCard.svelte';
+  import MyMapsMenu from './MyMapsMenu.svelte';
   import StepCard from './StepCard.svelte';
 
   interface Props {
@@ -16,15 +16,25 @@
     highlighted: string | null;
     /** Bouton « Nouveau dossier d'idées » de l'en-tête. */
     onAddGroup: () => void;
-    /** Bouton « Importer depuis Google My Maps » de l'en-tête. */
+    /** Menu « Google My Maps » de l'en-tête : import (édition seulement) et export. */
     onImport: () => void;
+    onExport: () => void;
     onEdit: (step: Step) => void;
     onContextMenu: (step: Step, point: MenuPoint) => void;
     onDrop: (stepId: string, target: DropTarget) => void;
   }
 
-  let { ideas, canEdit, highlighted, onAddGroup, onImport, onEdit, onContextMenu, onDrop }: Props =
-    $props();
+  let {
+    ideas,
+    canEdit,
+    highlighted,
+    onAddGroup,
+    onImport,
+    onExport,
+    onEdit,
+    onContextMenu,
+    onDrop,
+  }: Props = $props();
 
   /** Racines triées ; un dossier porte ses idées, triées elles aussi. */
   const roots = $derived(
@@ -52,23 +62,20 @@
 <section class="ideas" aria-labelledby="ideas-title">
   <header>
     <h3 id="ideas-title"><Lightbulb size={16} /> Idées</h3>
-    {#if canEdit}
-      <div class="tools">
-        <button
-          type="button"
-          class="icon-btn add"
-          aria-label="Importer depuis Google My Maps"
-          title="Importer depuis Google My Maps"
-          onclick={onImport}><FileUp size={17} aria-hidden="true" /></button
-        ><button
+    <div class="tools">
+      <MyMapsMenu
+        buttonClass="icon-btn add"
+        iconSize={17}
+        onImport={canEdit ? onImport : undefined}
+        {onExport}
+      />{#if canEdit}<button
           type="button"
           class="icon-btn add"
           aria-label="Nouveau dossier d’idées"
           title="Nouveau dossier d’idées"
           onclick={onAddGroup}><FolderPlus size={17} aria-hidden="true" /></button
-        >
-      </div>
-    {/if}
+        >{/if}
+    </div>
   </header>
   {#if roots.length === 0}
     <p class="empty">

@@ -37,13 +37,17 @@
   } from '#lib/map/pois.ts';
   import { loadStepIconImage, POI_ICON_PIXEL_RATIO, stepIconSvg } from '#lib/map/poiIcons.ts';
   import {
-    HIKING_LAYER,
-    HIKING_SOURCE,
+    OVERLAY_IDS,
+    fetchRadarFrame,
     missingImageResolver,
     overlayBeforeId,
+    overlayLayer,
+    overlaySource,
     styleFor,
     transformFor,
     type MapStyleId,
+    type OverlayId,
+    type RadarFrame,
   } from '#lib/map/styles.ts';
   import {
     addDrawPoint,
@@ -192,8 +196,10 @@
   let MarkerClass: typeof Marker | undefined;
   let LngLatBoundsClass: typeof import('maplibre-gl').LngLatBounds | undefined;
   let styleId = $state<MapStyleId>('plan');
-  /** Calque des sentiers de randonnée (Waymarked Trails), par-dessus le fond. */
-  let hiking = $state(false);
+  /** Calques affichés par-dessus le fond (sentiers, feux, radar…), dans l'ordre de la liste. */
+  let overlays = $state<OverlayId[]>([]);
+  /** Image radar RainViewer, lue à la première activation du calque. */
+  let radarFrame: RadarFrame | null = null;
   // Cache des marqueurs MapLibre, volontairement non réactif (mis à jour par les effets).
   // `el` est positionné par MapLibre ; `pin`, à l'intérieur, porte le visuel (et la mise en évidence).
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -274,7 +280,7 @@
       // Un changement de fond (setStyle) efface les sources : on remet les zones, les tracés, les
       // lieux et la zone en cours (dans cet ordre : les zones restent dessous).
       m.on('style.load', () => {
-        syncHiking(m);
+        syncOverlays(m);
         syncZones(m);
         syncLines(m);
         syncPois(m);
@@ -1145,31 +1151,47 @@
   }
 
   /**
-   * Ajoute ou retire le calque des sentiers. Appelé à chaque `style.load` (un changement de fond
-   * l'efface) et au changement de la case : inséré sous les couches de l'appli.
+   * Ajoute ou retire les calques. Appelé à chaque `style.load` (un changement de fond les efface)
+   * et au changement d'une case : insérés sous les couches de l'appli, dans l'ordre de la liste.
    */
-  function syncHiking(m: MapLibreMap) {
-    const present = m.getLayer(HIKING_LAYER.id) !== undefined;
-    if (hiking && !present) {
-      if (!m.getSource(HIKING_LAYER.source)) m.addSource(HIKING_LAYER.source, { ...HIKING_SOURCE });
-      const before = overlayBeforeId(m.getStyle().layers, [
-        ZONE_SOURCE,
-        'legs',
-        POI_SOURCE,
-        DRAFT_SOURCE,
-      ]);
-      m.addLayer({ ...HIKING_LAYER, paint: { ...HIKING_LAYER.paint } }, before);
-    } else if (!hiking && present) {
-      m.removeLayer(HIKING_LAYER.id);
-      if (m.getSource(HIKING_LAYER.source)) m.removeSource(HIKING_LAYER.source);
+  function syncOverlays(m: MapLibreMap) {
+    for (const id of OVERLAY_IDS) {
+      const layer = overlayLayer(id);
+      const present = m.getLayer(layer.id) !== undefined;
+      const wanted = overlays.includes(id);
+      if (wanted && !present) {
+        const source = overlaySource(id, { now: new Date(), radar: radarFrame });
+        if (!source) continue;
+        if (!m.getSource(layer.source)) m.addSource(layer.source, source);
+        const before = overlayBeforeId(m.getStyle().layers, [
+          ZONE_SOURCE,
+          'legs',
+          POI_SOURCE,
+          DRAFT_SOURCE,
+        ]);
+        m.addLayer({ ...layer, paint: { ...layer.paint } }, before);
+      } else if (!wanted && present) {
+        m.removeLayer(layer.id);
+        if (m.getSource(layer.source)) m.removeSource(layer.source);
+      }
     }
   }
 
-  function setHiking(shown: boolean) {
-    hiking = shown;
+  async function setOverlay(id: OverlayId, shown: boolean) {
+    overlays = shown
+      ? OVERLAY_IDS.filter((o) => o === id || overlays.includes(o))
+      : overlays.filter((o) => o !== id);
+    // Radar : l'adresse de la dernière image change toutes les 10 minutes, lue à l'activation.
+    if (id === 'radar' && shown) {
+      radarFrame = await fetchRadarFrame();
+      if (!radarFrame) {
+        overlays = overlays.filter((o) => o !== 'radar');
+        return;
+      }
+    }
     if (!map) return;
     try {
-      syncHiking(map);
+      syncOverlays(map);
     } catch {
       // Style pas encore chargé (« Style is not done loading ») : `style.load` posera le calque.
     }
@@ -1196,7 +1218,8 @@
   class:busy={placing !== null || zoneTool !== null}
   data-testid="trip-map"
   data-leg-lines={lines.length}
-  data-hiking={hiking}
+  data-hiking={overlays.includes('hiking')}
+  data-overlays={overlays.join(' ')}
   data-leg-colors={lines.map((l) => l.color).join(' ')}
 >
   <div class="map" bind:this={container}></div>
@@ -1274,7 +1297,12 @@
   {/if}
   <!-- Fond de carte en bas à droite, au-dessus du zoom, comme sur la maquette de référence. -->
   <div class="basemap">
-    <BasemapPicker value={styleId} onSelect={selectStyle} {hiking} onHikingChange={setHiking} />
+    <BasemapPicker
+      value={styleId}
+      onSelect={selectStyle}
+      {overlays}
+      onOverlayChange={(id, shown) => void setOverlay(id, shown)}
+    />
   </div>
 </div>
 

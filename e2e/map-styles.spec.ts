@@ -131,10 +131,76 @@ test('calque des sentiers de randonnée : affiché par-dessus le fond, puis reti
   // Le calque survit à un changement de fond.
   await page.getByRole('menuitemradio', { name: 'Topo', exact: true }).click();
   await expect(map).toHaveAttribute('data-hiking', 'true');
-  await expect.poll(() => hasLayer('hiking')).toBe(true);
+  await expect.poll(() => hasLayer('overlay-hiking')).toBe(true);
 
   await map.getByRole('button', { name: 'Fond de carte' }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Sentiers de randonnée' }).click();
   await expect(map).toHaveAttribute('data-hiking', 'false');
-  await expect.poll(() => hasLayer('hiking')).toBe(false);
+  await expect.poll(() => hasLayer('overlay-hiking')).toBe(false);
+});
+
+test('nouveaux fonds et calques : Plan IGN, feux actifs, danger d’incendie, radar de pluie', async ({
+  page,
+  context,
+}) => {
+  await context.route('https://tiles.openfreemap.org/**', (route) =>
+    route.request().url().includes('/styles/')
+      ? route.fulfill({ json: EMPTY_STYLE })
+      : route.abort(),
+  );
+  const hits = { ign: 0, gibs: 0, effis: 0, radar: 0 };
+  await context.route('https://data.geopf.fr/**', (route) => {
+    hits.ign += 1;
+    return route.abort();
+  });
+  await context.route('https://gibs.earthdata.nasa.gov/**', (route) => {
+    hits.gibs += 1;
+    return route.abort();
+  });
+  await context.route('https://maps.effis.emergency.copernicus.eu/**', (route) => {
+    hits.effis += 1;
+    return route.abort();
+  });
+  await context.route('https://api.rainviewer.com/**', (route) =>
+    route.fulfill({
+      json: {
+        host: 'https://tilecache.rainviewer.com',
+        radar: { past: [{ path: '/v2/radar/e2e' }] },
+      },
+    }),
+  );
+  await context.route('https://tilecache.rainviewer.com/**', (route) => {
+    hits.radar += 1;
+    return route.abort();
+  });
+
+  const name = uniqueName('Calques');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Nouveau voyage' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nouveau voyage' });
+  await dialog.getByLabel('Nom du voyage').fill(name);
+  await dialog.getByLabel('Du', { exact: true }).fill('2026-07-10');
+  await dialog.getByLabel('Au', { exact: true }).fill('2026-07-12');
+  await dialog.getByRole('button', { name: 'Créer le voyage' }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+
+  const hasLayer = (id: string) =>
+    page.evaluate((layer) => (window as MapTestWindow).__mapHasLayerForTests?.(layer), id);
+  const map = page.getByTestId('trip-map');
+  await map.getByRole('button', { name: 'Fond de carte' }).click();
+  await page.getByRole('menuitemradio', { name: 'Plan IGN (France)' }).click();
+  await expect.poll(() => hits.ign).toBeGreaterThan(0);
+
+  await map.getByRole('button', { name: 'Fond de carte' }).click();
+  for (const label of ['Feux actifs (satellite)', 'Danger d’incendie (Europe)', 'Radar de pluie']) {
+    const box = page.getByRole('menuitemcheckbox', { name: label });
+    await box.click();
+    await expect(box).toHaveAttribute('aria-checked', 'true');
+  }
+  await expect(map).toHaveAttribute('data-overlays', 'fires fireDanger radar');
+  await expect.poll(() => hasLayer('overlay-fires')).toBe(true);
+  await expect.poll(() => hasLayer('overlay-radar')).toBe(true);
+  await expect.poll(() => hits.gibs).toBeGreaterThan(0);
+  await expect.poll(() => hits.effis).toBeGreaterThan(0);
+  await expect.poll(() => hits.radar).toBeGreaterThan(0);
 });

@@ -17,6 +17,7 @@ import { pruneStaleLegs } from '../db/legs';
 import { getStep, getSteps } from '../db/steps';
 import { dayBelongsToTrip, lastPosition, parentIsValid, planStepUpdate, timezoneAt } from './plans';
 import { getSnapshot, getTrip } from '../db/trips';
+import { deleteQuietly, photoKey } from './photos';
 import {
   access,
   now,
@@ -111,8 +112,8 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
   });
 
   /**
-   * Import groupé dans les idées (Google My Maps, analysé dans le navigateur) : un dossier
-   * d'idées existant, la racine, ou un nouveau dossier créé dans la même écriture. Les lieux sont
+   * Import groupé dans les idées ou dans un jour (Google My Maps, analysé dans le navigateur) :
+   * un dossier existant de cette liste, sa racine, ou un nouveau dossier créé dans la même écriture. Les lieux sont
    * insérés par une seule requête (`json_each`) : D1 limite le nombre de paramètres par requête
    * et le nombre de requêtes par invocation.
    */
@@ -129,23 +130,24 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
       const expected = requireVersion(c);
       if (expected instanceof Response) return expected;
 
-      const { parentId, newGroup, places } = body.data;
-      if (!(await parentIsValid(db, id, parentId, 'step', null))) {
+      const { dayId, parentId, newGroup, places } = body.data;
+      if (!(await dayBelongsToTrip(db, id, dayId))) return c.json({ error: 'invalid_day' }, 400);
+      if (!(await parentIsValid(db, id, parentId, 'step', dayId))) {
         return c.json({ error: 'invalid_parent' }, 400);
       }
       const groupId = newGroup ? crypto.randomUUID() : null;
       const targetId = groupId ?? parentId;
-      /** Dernière position parmi des frères d'idées (racine ou dossier). */
+      /** Dernière position parmi des frères de la liste (racine ou dossier). */
       const lastIn = async (parent: string | null) =>
         (
           await db
             .prepare(
-              'SELECT MAX(position) AS last FROM steps WHERE trip_id = ? AND day_id IS NULL AND parent_id IS ?',
+              'SELECT MAX(position) AS last FROM steps WHERE trip_id = ? AND day_id IS ? AND parent_id IS ?',
             )
-            .bind(id, parent)
+            .bind(id, dayId, parent)
             .first<{ last: string | null }>()
         )?.last ?? null;
-      // Nouveau dossier en fin de racine des idées, ses lieux à partir de zéro ; sinon à la suite.
+      // Nouveau dossier en fin de racine de la liste, ses lieux à partir de zéro ; sinon à la suite.
       const groupPosition = groupId ? keysBetween(await lastIn(null), null, 1)[0] : null;
       const last = groupId ? null : await lastIn(parentId);
       const positions = keysBetween(last, null, places.length);
@@ -168,10 +170,10 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
               .prepare(
                 `INSERT INTO steps (id, trip_id, day_id, parent_id, position, kind, type, name,
                  duration_min, notes, use_elevation, duration_manual, created_at, updated_at)
-               SELECT ?, ?, NULL, NULL, ?, 'group', NULL, ?, 0, '', 0, 0, ?, ?
+               SELECT ?, ?, ?, NULL, ?, 'group', NULL, ?, 0, '', 0, 0, ?, ?
                WHERE ${guard}`,
               )
-              .bind(groupId, id, groupPosition, newGroup.name, ts, ts, ...g),
+              .bind(groupId, id, dayId, groupPosition, newGroup.name, ts, ts, ...g),
           );
         }
         // Lots de 1 Mo au plus : D1 refuse une valeur liée de plus de 2 Mo (notes longues).
@@ -182,14 +184,14 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
                 `INSERT INTO steps (id, trip_id, day_id, parent_id, position, kind, type, name, lat,
                  lng, duration_min, timezone, notes, use_elevation, duration_manual, created_at,
                  updated_at)
-               SELECT json_extract(value, '$.id'), ?, NULL, ?, json_extract(value, '$.position'),
+               SELECT json_extract(value, '$.id'), ?, ?, ?, json_extract(value, '$.position'),
                  'step', 'other', json_extract(value, '$.name'), json_extract(value, '$.lat'),
                  json_extract(value, '$.lng'), ?, json_extract(value, '$.tz'),
                  json_extract(value, '$.notes'), 0, 0, ?, ?
                FROM json_each(?)
                WHERE ${guard}`,
               )
-              .bind(id, targetId, defaultDuration('other'), ts, ts, chunk, ...g),
+              .bind(id, dayId, targetId, defaultDuration('other'), ts, ts, chunk, ...g),
           );
         }
         return statements;
@@ -256,6 +258,10 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
       db.prepare(`DELETE FROM steps WHERE id = ? AND ${guard}`).bind(step.id, ...g),
     ]);
     if (!ok) return versionConflict(c, id);
+    // Photos de l'étape et des étapes supprimées avec le dossier (R2).
+    const removed = [step, ...(mode === 'delete' ? children : [])];
+    const keys = removed.flatMap((s) => (s.photo ? [photoKey(id, s.id, s.photo)] : []));
+    await deleteQuietly(c.env.PHOTOS, keys);
     return snapshot(c);
   });
 

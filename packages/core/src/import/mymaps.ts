@@ -310,9 +310,13 @@ export function parseMyMapsFile(fileName: string, content: string): MyMapsImport
   return parseMyMapsCsv(content);
 }
 
-/** Import dans les idées : dans un dossier d'idées existant, à la racine, ou un nouveau dossier. */
+/**
+ * Import dans les idées (`dayId` nul) ou dans un jour : dans un dossier existant de cette liste, à
+ * sa racine, ou dans un nouveau dossier.
+ */
 export const IdeasImport = z
   .object({
+    dayId: z.uuid().nullable().default(null),
     parentId: z.uuid().nullable().default(null),
     newGroup: z
       .object({ name: z.string().trim().min(1, 'Nom obligatoire').max(NAME_MAX) })

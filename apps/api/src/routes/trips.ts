@@ -23,6 +23,7 @@ import {
 import { registerBatchRoute } from './batch';
 import { registerInvitationRoutes } from './invitations';
 import { dayBoundsOk, invalidDayBoundsBody, planDayUpdate } from './plans';
+import { deletePhotos, registerPhotoRoutes } from './photos';
 import { registerStepRoutes } from './steps';
 import { registerZoneRoutes } from './zones';
 
@@ -173,6 +174,8 @@ trips.delete('/:id', access('owner'), async (c) => {
     db.prepare('DELETE FROM trip_members WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM trips WHERE id = ?').bind(id),
   ]);
+  // Photos des lieux (R2) : après la base, une image restée orpheline ne gêne personne.
+  await deletePhotos(c.env.PHOTOS, `trips/${id}/`);
   return c.body(null, 204);
 });
 
@@ -225,6 +228,7 @@ trips.delete('/:id/members/:email', access('owner'), async (c) => {
 });
 
 registerStepRoutes(trips);
+registerPhotoRoutes(trips);
 registerZoneRoutes(trips);
 registerInvitationRoutes(trips);
 registerBatchRoute(trips);

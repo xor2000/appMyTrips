@@ -26,4 +26,5 @@ export * from './gpx/gpx';
 export * from './offline/tiles';
 export * from './auth/schemas';
 export * from './import/mymaps';
+export * from './export/kml';
 export * from './zone/zone';

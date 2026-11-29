@@ -10,6 +10,8 @@
     hidden?: boolean;
     /** `alertdialog` pour une confirmation. */
     role?: 'dialog' | 'alertdialog';
+    /** Fenêtre large (980 px), pour un formulaire en deux colonnes. */
+    wide?: boolean;
     onClose: () => void;
     children: Snippet;
     actions?: Snippet;
@@ -20,6 +22,7 @@
     subtitle = null,
     hidden = false,
     role = 'dialog',
+    wide = false,
     onClose,
     children,
     actions,
@@ -52,6 +55,7 @@
 <div class="backdrop" {hidden}>
   <div
     class="panel"
+    class:wide
     {role}
     aria-modal="true"
     aria-labelledby={titleId}
@@ -101,6 +105,10 @@
     background: var(--surface);
     box-shadow: var(--shadow-modal);
     animation: rise 0.18s ease;
+  }
+
+  .panel.wide {
+    width: min(980px, 100%);
   }
 
   .head {

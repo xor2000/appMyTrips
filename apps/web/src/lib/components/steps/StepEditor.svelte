@@ -4,7 +4,7 @@
 
   /** Lieu créé par la fenêtre « Nouveau lieu » : une étape (ou idée), ou un séjour. */
   export type NewPlaceResult =
-    { kind: 'step'; input: StepInput } | { kind: 'stay'; values: StayValues };
+    { kind: 'step'; input: StepInput; photo?: File } | { kind: 'stay'; values: StayValues };
 </script>
 
 <script lang="ts">
@@ -18,9 +18,12 @@
     type StepPatch,
     type StepType,
   } from '@mytrips/core';
+  import Camera from 'lucide-svelte/icons/camera';
   import CalendarRange from 'lucide-svelte/icons/calendar-range';
+  import ImageIcon from 'lucide-svelte/icons/image';
+  import Trash2 from 'lucide-svelte/icons/trash-2';
   import MapPin from 'lucide-svelte/icons/map-pin';
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { dayTitle, formatKm } from '#lib/format.ts';
   import { readGpxFile } from '#lib/gpx/import.ts';
   import { STEP_ICONS } from '#lib/steps/icons.ts';
@@ -51,6 +54,11 @@
     /** Import d'un GPX sur une randonnée (enregistré aussitôt). */
     onImportGpx?: (file: File) => Promise<void>;
     onRemoveGpx?: () => Promise<void>;
+    /** Modification : URL de la photo actuelle du lieu (null sans photo). */
+    photoUrl?: string | null;
+    /** Modification : nouvelle photo, enregistrée aussitôt (réduite par la page). */
+    onUploadPhoto?: (file: File) => Promise<void>;
+    onRemovePhoto?: () => Promise<void>;
   }
 
   let {
@@ -66,7 +74,13 @@
     onPickOnMap,
     onImportGpx,
     onRemoveGpx,
+    photoUrl = null,
+    onUploadPhoto,
+    onRemovePhoto,
   }: Props = $props();
+
+  /** Préfixe des identifiants des titres de sections. */
+  const uid = Math.random().toString(36).slice(2);
 
   // Valeurs de départ, lues une seule fois à l'ouverture.
   const start = untrack(() => step);
@@ -169,6 +183,38 @@
     else if (onRemoveGpx) runGpx(onRemoveGpx);
   }
   let notes = $state(start.notes);
+
+  /** Création : photo choisie, envoyée après la création du lieu ; aperçu local. */
+  let draftPhoto = $state<File | null>(null);
+  let draftPhotoUrl = $state<string | null>(null);
+  const shownPhoto = $derived(creating ? draftPhotoUrl : photoUrl);
+  onDestroy(() => {
+    if (draftPhotoUrl) URL.revokeObjectURL(draftPhotoUrl);
+  });
+
+  function choosePhoto(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      error = 'Choisissez un fichier image (JPEG, PNG, WebP…).';
+      return;
+    }
+    if (creating) {
+      if (draftPhotoUrl) URL.revokeObjectURL(draftPhotoUrl);
+      draftPhoto = file;
+      draftPhotoUrl = URL.createObjectURL(file);
+    } else if (onUploadPhoto) void runGpx(() => onUploadPhoto(file));
+  }
+
+  function removePhoto() {
+    if (creating) {
+      if (draftPhotoUrl) URL.revokeObjectURL(draftPhotoUrl);
+      draftPhoto = null;
+      draftPhotoUrl = null;
+    } else if (onRemovePhoto) void runGpx(onRemovePhoto);
+  }
   /** '' = liste d'idées. */
   let dayId = $state(start.dayId ?? '');
   let error = $state<string | null>(null);
@@ -295,6 +341,7 @@
           ...(durationTouched ? { durationMin } : {}),
           ...(draftGpx && type === 'hike' ? { gpx: draftGpx, useElevation } : {}),
         },
+        ...(draftPhoto ? { photo: draftPhoto } : {}),
       };
     }
     error = null;
@@ -315,187 +362,240 @@
     ? 'Complétez les informations du lieu, puis ajoutez-le.'
     : 'Mettez à jour les informations de cette étape.'}
   hidden={picking}
+  wide
   {onClose}
 >
-  <form id="step-form" class="form" onsubmit={submit} novalidate>
-    <label class="field ref">
-      Nom du lieu
-      <input type="text" bind:value={name} maxlength="200" />
-    </label>
-    {#if start.address}
-      <p class="address">{start.address}</p>
-    {/if}
-    <!-- Catégories en grille de boutons icône et libellé (`.cat-grid` de la maquette). -->
-    <fieldset class="field ref">
-      <legend>Catégorie</legend>
-      <div class="cat-grid">
-        {#each STEP_TYPES as t (t)}
-          {@const Icon = STEP_ICONS[t]}
-          <label style={`--c: var(${STEP_TYPE_INFO[t].color})`}>
-            <input
-              class="visually-hidden"
-              type="radio"
-              name="step-type"
-              value={t}
-              bind:group={type}
-            />
-            <Icon size={18} aria-hidden="true" />
-            <span>{STEP_TYPE_INFO[t].label}</span>
-          </label>
-        {/each}
-        {#if creating}
-          <!-- Séjour : hébergement sur plusieurs nuits (crée un séjour, pas une étape). -->
-          <label style="--c: var(--type-hotel)">
-            <input
-              class="visually-hidden"
-              type="radio"
-              name="step-type"
-              value="stay"
-              bind:group={type}
-            />
-            <CalendarRange size={18} aria-hidden="true" />
-            <span>Séjour</span>
-          </label>
-        {/if}
-      </div>
-    </fieldset>
-    <div class="field-row">
-      <label class="field ref">
-        Latitude
-        <input type="number" step="any" min="-90" max="90" bind:value={lat} />
-      </label>
-      <label class="field ref">
-        Longitude
-        <input type="number" step="any" min="-180" max="180" bind:value={lng} />
-      </label>
-    </div>
-    {#if onPickOnMap}
-      <button type="button" class="btn btn-ghost pick" onclick={pickOnMap}>
-        <MapPin size={15} aria-hidden="true" />Choisir sur la carte
-      </button>
-    {/if}
-    {#if isStay}
-      <div class="field-row">
-        <label class="field ref">
-          Arrivée le
-          <input type="date" bind:value={checkInDate} />
-        </label>
-        <label class="field ref">
-          Arrivée à
-          <input type="time" bind:value={checkInTime} />
-        </label>
-      </div>
-      <div class="field-row">
-        <label class="field ref">
-          Départ le
-          <input type="date" bind:value={checkOutDate} min={checkInDate} />
-        </label>
-        <label class="field ref">
-          Départ à
-          <input type="time" bind:value={checkOutTime} />
-        </label>
-      </div>
-      <label class="field ref">
-        N° de réservation
-        <input type="text" bind:value={bookingRef} maxlength="200" />
-      </label>
-    {:else}
-      <div class="field-row">
-        <label class="field ref">
-          Durée sur place (min)
-          <input
-            type="number"
-            min="0"
-            max="1440"
-            step="5"
-            bind:value={durationMin}
-            oninput={() => (durationTouched = true)}
-          />
-        </label>
-        <div class="fixed">
-          <label class="check">
-            <input type="checkbox" bind:checked={hasFixed} />
-            Heure fixe
-          </label>
-          <label class="field ref" class:disabled={!hasFixed}>
-            <span class="visually-hidden">Heure</span>
-            <input type="time" bind:value={fixedStart} disabled={!hasFixed} />
-          </label>
-        </div>
-      </div>
-      <div class="field-row">
-        <label class="field ref">
-          N° de réservation
-          <input type="text" bind:value={bookingRef} maxlength="200" />
-        </label>
-        <label class="field ref">
-          Lien de réservation
-          <input type="url" bind:value={bookingUrl} placeholder="https://…" />
-        </label>
-      </div>
-      <label class="field ref">
-        Horaires d’ouverture
-        <input
-          type="text"
-          bind:value={openingHours}
-          maxlength="500"
-          placeholder="Format OpenStreetMap, ex. Mo-Fr 09:00-18:00"
-        />
-      </label>
-      {#if isHike}
-        <fieldset class="hike">
-          <legend>Randonnée</legend>
-          {#if gpx}
-            <p class="stats">{gpxSummary}</p>
-            <ElevationProfile track={gpx.track} />
+  <!-- Maquette A : identité du lieu à gauche, informations regroupées à droite. -->
+  <form id="step-form" class="form two-cols" onsubmit={submit} novalidate>
+    <div class="col identity">
+      {#if !isStay}
+        <!-- Photo du lieu (pas pour un séjour : ce n'est pas une étape). -->
+        <div class="photo" class:empty={!shownPhoto}>
+          {#if shownPhoto}
+            <img src={shownPhoto} alt={name.trim() || 'Lieu'} />
+          {:else}
+            <ImageIcon size={28} aria-hidden="true" />
           {/if}
-          <label class="check">
-            <input
-              type="checkbox"
-              bind:checked={useElevation}
-              disabled={!gpx || gpx.stats.ascentM === null}
-            />
-            Inclure le dénivelé (+1 h / 600 m)
-          </label>
-          <div class="gpx-actions">
-            {#if onImportGpx || creating}
+          {#if creating || onUploadPhoto}
+            <div class="photo-actions">
               <label class="btn btn-soft file">
-                Importer un GPX
-                <input type="file" accept=".gpx,application/gpx+xml" onchange={importFile} />
+                <Camera size={14} aria-hidden="true" />{shownPhoto
+                  ? 'Remplacer la photo'
+                  : 'Ajouter une photo'}
+                <input type="file" accept="image/*" disabled={busy} onchange={choosePhoto} />
               </label>
-            {/if}
-            {#if gpx && (onRemoveGpx || creating)}
-              <button type="button" class="btn btn-ghost" disabled={busy} onclick={removeGpx}
-                >Retirer le GPX</button
-              >
-            {/if}
-          </div>
-          <p class="hint">
-            La durée se calcule depuis le tracé, à la vitesse du voyage ; une durée saisie reste
-            manuelle jusqu’au prochain changement d’option.
-          </p>
-        </fieldset>
+              {#if shownPhoto && (creating || onRemovePhoto)}
+                <button
+                  type="button"
+                  class="btn btn-soft icon-only"
+                  aria-label="Retirer la photo"
+                  title="Retirer la photo"
+                  disabled={busy}
+                  onclick={removePhoto}><Trash2 size={14} aria-hidden="true" /></button
+                >
+              {/if}
+            </div>
+          {/if}
+        </div>
       {/if}
       <label class="field ref">
-        Jour
-        <select bind:value={dayId}>
-          {#each days as d, i (d.id)}
-            <option value={d.id}>J{i + 1} · {dayTitle(d.date)}</option>
+        Nom du lieu
+        <input type="text" bind:value={name} maxlength="200" />
+      </label>
+      {#if start.address}
+        <p class="address">{start.address}</p>
+      {/if}
+      <!-- Catégories en grille de boutons icône et libellé (`.cat-grid` de la maquette). -->
+      <fieldset class="field ref">
+        <legend>Catégorie</legend>
+        <div class="cat-grid">
+          {#each STEP_TYPES as t (t)}
+            {@const Icon = STEP_ICONS[t]}
+            <label style={`--c: var(${STEP_TYPE_INFO[t].color})`}>
+              <input
+                class="visually-hidden"
+                type="radio"
+                name="step-type"
+                value={t}
+                bind:group={type}
+              />
+              <Icon size={18} aria-hidden="true" />
+              <span>{STEP_TYPE_INFO[t].label}</span>
+            </label>
           {/each}
-          <option value="">Idées (pas encore placé)</option>
-        </select>
-      </label>
-    {/if}
-    {#if !isStay}
-      <!-- Pas de notes pour un séjour : sa fenêtre et sa carte ne les montrent pas. -->
-      <label class="field ref">
-        Notes
-        <textarea rows="3" bind:value={notes} maxlength="5000"></textarea>
-      </label>
-    {/if}
-    {#if error}
-      <p class="form-error" role="alert">{error}</p>
-    {/if}
+          {#if creating}
+            <!-- Séjour : hébergement sur plusieurs nuits (crée un séjour, pas une étape). -->
+            <label style="--c: var(--type-hotel)">
+              <input
+                class="visually-hidden"
+                type="radio"
+                name="step-type"
+                value="stay"
+                bind:group={type}
+              />
+              <CalendarRange size={18} aria-hidden="true" />
+              <span>Séjour</span>
+            </label>
+          {/if}
+        </div>
+      </fieldset>
+    </div>
+
+    <div class="col details">
+      {#if isStay}
+        <section class="group" aria-labelledby={`${uid}-stay`}>
+          <h3 id={`${uid}-stay`}>Séjour</h3>
+          <div class="field-row">
+            <label class="field ref">
+              Arrivée le
+              <input type="date" bind:value={checkInDate} />
+            </label>
+            <label class="field ref">
+              Arrivée à
+              <input type="time" bind:value={checkInTime} />
+            </label>
+          </div>
+          <div class="field-row">
+            <label class="field ref">
+              Départ le
+              <input type="date" bind:value={checkOutDate} min={checkInDate} />
+            </label>
+            <label class="field ref">
+              Départ à
+              <input type="time" bind:value={checkOutTime} />
+            </label>
+          </div>
+          <label class="field ref">
+            N° de réservation
+            <input type="text" bind:value={bookingRef} maxlength="200" />
+          </label>
+        </section>
+      {:else}
+        <section class="group" aria-labelledby={`${uid}-plan`}>
+          <h3 id={`${uid}-plan`}>Planning</h3>
+          <div class="field-row three">
+            <label class="field ref">
+              Jour
+              <select bind:value={dayId}>
+                {#each days as d, i (d.id)}
+                  <option value={d.id}>J{i + 1} · {dayTitle(d.date)}</option>
+                {/each}
+                <option value="">Idées (pas encore placé)</option>
+              </select>
+            </label>
+            <label class="field ref">
+              Durée sur place (min)
+              <input
+                type="number"
+                min="0"
+                max="1440"
+                step="5"
+                bind:value={durationMin}
+                oninput={() => (durationTouched = true)}
+              />
+            </label>
+            <div class="fixed">
+              <label class="check">
+                <input type="checkbox" bind:checked={hasFixed} />
+                Heure fixe
+              </label>
+              <label class="field ref" class:disabled={!hasFixed}>
+                <span class="visually-hidden">Heure</span>
+                <input type="time" bind:value={fixedStart} disabled={!hasFixed} />
+              </label>
+            </div>
+          </div>
+        </section>
+      {/if}
+
+      <section class="group" aria-labelledby={`${uid}-pos`}>
+        <div class="group-head">
+          <h3 id={`${uid}-pos`}>Position</h3>
+          {#if onPickOnMap}
+            <button type="button" class="btn btn-soft pick" onclick={pickOnMap}>
+              <MapPin size={15} aria-hidden="true" />Choisir sur la carte
+            </button>
+          {/if}
+        </div>
+        <div class="field-row">
+          <label class="field ref">
+            Latitude
+            <input type="number" step="any" min="-90" max="90" bind:value={lat} />
+          </label>
+          <label class="field ref">
+            Longitude
+            <input type="number" step="any" min="-180" max="180" bind:value={lng} />
+          </label>
+        </div>
+      </section>
+
+      {#if !isStay}
+        <section class="group" aria-labelledby={`${uid}-infos`}>
+          <h3 id={`${uid}-infos`}>Réservation et infos complémentaires</h3>
+          <div class="field-row">
+            <label class="field ref">
+              N° de réservation
+              <input type="text" bind:value={bookingRef} maxlength="200" />
+            </label>
+            <label class="field ref">
+              Lien de réservation
+              <input type="url" bind:value={bookingUrl} placeholder="https://…" />
+            </label>
+          </div>
+          <label class="field ref">
+            Horaires d’ouverture
+            <input
+              type="text"
+              bind:value={openingHours}
+              maxlength="500"
+              placeholder="Format OpenStreetMap, ex. Mo-Fr 09:00-18:00"
+            />
+          </label>
+        </section>
+        {#if isHike}
+          <fieldset class="hike">
+            <legend>Randonnée</legend>
+            {#if gpx}
+              <p class="stats">{gpxSummary}</p>
+              <ElevationProfile track={gpx.track} />
+            {/if}
+            <label class="check">
+              <input
+                type="checkbox"
+                bind:checked={useElevation}
+                disabled={!gpx || gpx.stats.ascentM === null}
+              />
+              Inclure le dénivelé (+1 h / 600 m)
+            </label>
+            <div class="gpx-actions">
+              {#if onImportGpx || creating}
+                <label class="btn btn-soft file">
+                  Importer un GPX
+                  <input type="file" accept=".gpx,application/gpx+xml" onchange={importFile} />
+                </label>
+              {/if}
+              {#if gpx && (onRemoveGpx || creating)}
+                <button type="button" class="btn btn-ghost" disabled={busy} onclick={removeGpx}
+                  >Retirer le GPX</button
+                >
+              {/if}
+            </div>
+            <p class="hint">
+              La durée se calcule depuis le tracé, à la vitesse du voyage ; une durée saisie reste
+              manuelle jusqu’au prochain changement d’option.
+            </p>
+          </fieldset>
+        {/if}
+        <!-- Pas de notes pour un séjour : sa fenêtre et sa carte ne les montrent pas. -->
+        <label class="field ref notes">
+          Notes
+          <textarea rows="3" bind:value={notes} maxlength="5000"></textarea>
+        </label>
+      {/if}
+      {#if error}
+        <p class="form-error" role="alert">{error}</p>
+      {/if}
+    </div>
   </form>
 
   {#snippet actions()}
@@ -600,5 +700,82 @@
 
   .spacer {
     flex: 1;
+  }
+
+  /* Deux colonnes (maquette A) : identité 330 px, informations regroupées. */
+  .two-cols {
+    display: grid;
+    grid-template-columns: 330px minmax(0, 1fr);
+    gap: var(--space-5, 20px);
+  }
+
+  .col {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    min-width: 0;
+  }
+
+  .identity .cat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .photo {
+    position: relative;
+    height: 170px;
+    border-radius: var(--radius-md);
+    overflow: hidden;
+    background: var(--accent-soft);
+    color: var(--accent-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .photo-actions {
+    position: absolute;
+    right: var(--space-2);
+    bottom: var(--space-2);
+    display: flex;
+    gap: var(--space-1);
+  }
+
+  .icon-only {
+    width: 34px;
+    padding: 0;
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3);
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius-md);
+  }
+
+  .group h3 {
+    margin: 0;
+    font: 800 11px var(--font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent-strong);
+  }
+
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .field-row.three {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 </style>

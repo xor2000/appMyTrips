@@ -185,6 +185,15 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
 - **`.dev.vars` et tests** : `@cloudflare/vitest-plugin` charge `apps/api/.dev.vars`. Un test ne doit
   jamais dépendre de ce fichier local : fixer explicitement les bindings concernés
   (ex. `AUTH_SECRET` et `ADMIN_EMAILS` dans `vitest.config.ts`).
+- **Photos des lieux (R2, binding `PHOTOS`)** : le navigateur réduit l'image (`lib/photos/resize.ts`),
+  le Worker ne fait que vérifier type et signature et ranger (`routes/photos.ts`). Toute suppression
+  d'étape ou de voyage doit aussi effacer ses objets R2. Tests d'API : `callRaw` (corps binaire) de
+  `test/helpers.ts`, objets lus par `env.PHOTOS` de `cloudflare:test`. En production, R2 doit être
+  activé et le bucket `mytrips-photos` créé avant le déploiement.
+- **E2E Google My Maps et dossiers** : l'import et l'export passent par le bouton « Google My Maps »
+  (encart sous la barre du temps du jour, ou en-tête des idées) puis l'entrée du menu
+  (`getByRole('menuitem', { name: /Importer depuis/ })`) ; « Nouveau dossier » d'un jour est dans
+  cet encart (`getByTestId('day-under-bar')`).
 - **Illustrations des voyages** (`apps/web/src/lib/illustrations/`) : SVG dessinés pour le projet,
   couleurs uniquement `var(--illu-*)` (définies dans `carnet.css`), sans attribut `id`. Une
   nouvelle illustration demande son identifiant dans `core/illustration` et ses deux fichiers

@@ -6,11 +6,15 @@ import StepEditor from './StepEditor.svelte';
 function setup(
   step = makeStep(),
   onPickOnMap: () => Promise<{ lat: number; lng: number } | null> = vi.fn().mockResolvedValue(null),
+  extra: Record<string, unknown> = {},
 ) {
   const props = {
     step,
     days,
     onPickOnMap,
+    onUploadPhoto: vi.fn().mockResolvedValue(undefined),
+    onRemovePhoto: vi.fn().mockResolvedValue(undefined),
+    ...extra,
     onSave: vi.fn().mockResolvedValue(undefined),
     onDelete: vi.fn(),
     onClose: vi.fn(),
@@ -36,6 +40,44 @@ describe('StepEditor', () => {
     expect((screen.getByLabelText('Durée sur place (min)') as HTMLInputElement).value).toBe('120');
     expect((screen.getByLabelText('N° de réservation') as HTMLInputElement).value).toBe('AB12');
     expect((screen.getByLabelText('Jour') as HTMLSelectElement).value).toBe('d1');
+  });
+
+  it('fenêtre large en deux colonnes : sections Planning, Position, Réservation et infos', () => {
+    setup();
+    const dialog = screen.getByRole('dialog', { name: 'Modifier l’étape' });
+    expect(dialog.classList.contains('wide')).toBe(true);
+    const section = (name: string) => screen.getByRole('region', { name });
+    expect(section('Planning').contains(screen.getByLabelText('Jour'))).toBe(true);
+    expect(section('Planning').contains(screen.getByLabelText('Heure fixe'))).toBe(true);
+    expect(section('Position').contains(screen.getByLabelText('Latitude'))).toBe(true);
+    expect(
+      section('Position').contains(screen.getByRole('button', { name: 'Choisir sur la carte' })),
+    ).toBe(true);
+    const infos = section('Réservation et infos complémentaires');
+    expect(infos.contains(screen.getByLabelText('N° de réservation'))).toBe(true);
+    expect(infos.contains(screen.getByLabelText('Horaires d’ouverture'))).toBe(true);
+  });
+
+  it('photo du lieu : aperçu, remplacer (envoyée aussitôt) et retirer', async () => {
+    const props = setup(makeStep({ photo: 'p1' }), undefined, {
+      photoUrl: '/api/trips/t1/steps/s1/photo/p1',
+    });
+    const img = screen.getByRole('img', { name: 'Musée du Louvre' }) as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('/api/trips/t1/steps/s1/photo/p1');
+    const file = new File([new Uint8Array([1])], 'orsay.jpg', { type: 'image/jpeg' });
+    await fireEvent.change(screen.getByLabelText('Remplacer la photo'), {
+      target: { files: [file] },
+    });
+    expect(props.onUploadPhoto).toHaveBeenCalledWith(file);
+    await fireEvent.click(screen.getByRole('button', { name: 'Retirer la photo' }));
+    expect(props.onRemovePhoto).toHaveBeenCalled();
+  });
+
+  it('sans photo : « Ajouter une photo », pas de « Retirer »', () => {
+    setup();
+    expect(screen.getByLabelText('Ajouter une photo')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retirer la photo' })).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
   });
 
   it('n’envoie que les champs modifiés', async () => {
@@ -269,6 +311,21 @@ describe('StepEditor en création (bouton « Ajouter un lieu » de la carte)', (
     });
     // Durée non saisie : celle du type, calculée par l'API.
     expect(props.onCreate.mock.calls[0]![0].input.durationMin).toBeUndefined();
+  });
+
+  it('photo choisie à la création : aperçu, envoyée avec le lieu', async () => {
+    const createObjectURL = vi.fn(() => 'blob:apercu');
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() }));
+    const props = create();
+    const file = new File([new Uint8Array([1])], 'louvre.jpg', { type: 'image/jpeg' });
+    await fireEvent.change(screen.getByLabelText('Ajouter une photo'), {
+      target: { files: [file] },
+    });
+    const img = screen.getByRole('img', { name: 'Musée du Louvre' }) as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('blob:apercu');
+    await fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+    expect(props.onCreate.mock.calls[0]![0]).toMatchObject({ kind: 'step', photo: file });
+    vi.unstubAllGlobals();
   });
 
   it('une durée saisie est envoyée telle quelle', async () => {

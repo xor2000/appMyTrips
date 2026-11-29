@@ -19,7 +19,10 @@
       "migrations_dir": "migrations",
     },
   ],
-  // R2 (binding FILES, bucket mytrips-files) sera ajouté au lot 6 (GPX) : R2 n'est pas encore activé sur le compte.
+  // Photos des lieux (envoyées réduites par le navigateur, servies par /api après contrôle des droits).
+  // Avant le premier déploiement : activer R2 sur le compte et créer le bucket
+  // (wrangler r2 bucket create mytrips-photos). Le GPX original n'est toujours pas conservé.
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "mytrips-photos" }],
   "observability": { "enabled": true },
   // URL Preview désactivées : une seule URL publique (workers.dev), qui partage la base D1 de
   // production. Sans cette ligne, chaque `wrangler deploy` les réactive.

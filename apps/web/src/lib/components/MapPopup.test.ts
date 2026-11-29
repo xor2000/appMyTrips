@@ -26,6 +26,28 @@ describe('MapPopup', () => {
     expect(screen.getByText('Billet coupe-file')).toBeTruthy();
   });
 
+  it('photo du lieu en tête de la popup', () => {
+    render(MapPopup, { props: { content: content({ photo: '/api/photo/p1' }) } });
+    const img = screen.getByRole('img', { name: 'Musée du Louvre' });
+    expect(img.getAttribute('src')).toBe('/api/photo/p1');
+  });
+
+  it('météo et qualité de l’air chargées à l’ouverture', async () => {
+    const weather = vi.fn().mockResolvedValue({
+      date: '2026-11-30',
+      label: 'Pluie',
+      tMax: 10,
+      tMin: 2,
+      rainChance: 80,
+      aqi: 32,
+      aqiLabel: 'correcte',
+    });
+    render(MapPopup, { props: { content: content({ weather }) } });
+    expect(await screen.findByText('Pluie · 2° / 10° · pluie 80 %')).toBeTruthy();
+    expect(screen.getByText('Air : correcte (32)')).toBeTruthy();
+    expect(weather).toHaveBeenCalledTimes(1);
+  });
+
   it('adresse sous le nom, avant les notes (comme la popup du clic droit)', () => {
     const { container } = render(MapPopup, {
       props: { content: content({ icon: 'museum', address: 'Rue de Rivoli, 75001 Paris' }) },

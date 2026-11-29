@@ -211,6 +211,11 @@ export interface Step {
   icon: StepType | null;
   /** Dossier : couleur choisie (rang 0 à 7 de la palette des trajets), null = accent. */
   color: number | null;
+  /**
+   * Photo du lieu (identifiant de l'image dans R2), null sans photo. Facultatif : absent des
+   * copies hors ligne enregistrées avant les photos.
+   */
+  photo?: string | null;
 }
 
 /** Séjour tel que renvoyé par l'API. */

@@ -6,12 +6,12 @@ const button = () => screen.getByRole('button', { name: 'Fond de carte' });
 
 async function open(value: 'plan' | 'topo' | 'satellite' = 'plan') {
   const onSelect = vi.fn();
-  const onHikingChange = vi.fn();
-  render(BasemapPicker, { props: { value, onSelect, hiking: false, onHikingChange } });
+  const onOverlayChange = vi.fn();
+  render(BasemapPicker, { props: { value, onSelect, overlays: [], onOverlayChange } });
   await fireEvent.click(button());
   return {
     onSelect,
-    onHikingChange,
+    onOverlayChange,
     menu: screen.getByRole('menu', { name: 'Choix du fond de carte' }),
   };
 }
@@ -19,30 +19,36 @@ async function open(value: 'plan' | 'topo' | 'satellite' = 'plan') {
 describe('BasemapPicker', () => {
   it('fermé par défaut : un bouton « Fond de carte » qui annonce un menu', () => {
     render(BasemapPicker, {
-      props: { value: 'plan', onSelect: vi.fn(), hiking: false, onHikingChange: vi.fn() },
+      props: { value: 'plan', onSelect: vi.fn(), overlays: [], onOverlayChange: vi.fn() },
     });
     expect(button().getAttribute('aria-haspopup')).toBe('menu');
     expect(button().getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('s’ouvre au clic : Plan, Plan OSM France, Topo et Satellite, le fond courant coché et focalisé', async () => {
+  it('s’ouvre au clic : fonds avec IGN et CyclOSM, le fond courant coché et focalisé', async () => {
     await open('topo');
     expect(button().getAttribute('aria-expanded')).toBe('true');
     const items = screen.getAllByRole('menuitemradio');
     expect(items.map((i) => i.textContent?.trim())).toEqual([
       'Plan',
       'Plan OSM France',
+      'CyclOSM',
       'Topo',
+      'Plan IGN (France)',
+      'Photos aériennes IGN',
       'Satellite',
     ]);
     expect(items.map((i) => i.getAttribute('aria-checked'))).toEqual([
       'false',
       'false',
+      'false',
       'true',
       'false',
+      'false',
+      'false',
     ]);
-    expect(document.activeElement).toBe(items[2]);
+    expect(document.activeElement).toBe(items[3]);
   });
 
   it('choisir un fond : onSelect, menu fermé, focus rendu au bouton', async () => {
@@ -60,26 +66,36 @@ describe('BasemapPicker', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('calque « Sentiers de randonnée » : case à cocher sous les fonds, menu laissé ouvert', async () => {
-    const { onHikingChange, onSelect } = await open('topo');
+  it('calques groupés (Activités, Feux de forêt, Météo), cases à cocher, menu laissé ouvert', async () => {
+    const { onOverlayChange, onSelect } = await open('topo');
+    expect(screen.getAllByRole('menuitemcheckbox').map((i) => i.textContent?.trim())).toEqual([
+      'Sentiers de randonnée',
+      'Véloroutes',
+      'VTT',
+      'Pistes de ski',
+      'Feux actifs (satellite)',
+      'Danger d’incendie (Europe)',
+      'Radar de pluie',
+    ]);
+    expect(screen.getByText('Feux de forêt')).toBeTruthy();
     const box = screen.getByRole('menuitemcheckbox', { name: 'Sentiers de randonnée' });
     expect(box.getAttribute('aria-checked')).toBe('false');
     await fireEvent.click(box);
-    expect(onHikingChange).toHaveBeenCalledWith(true);
+    expect(onOverlayChange).toHaveBeenCalledWith('hiking', true);
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByRole('menu')).toBeTruthy();
   });
 
   it('calque affiché : case cochée, un clic le retire', async () => {
-    const onHikingChange = vi.fn();
+    const onOverlayChange = vi.fn();
     render(BasemapPicker, {
-      props: { value: 'plan', onSelect: vi.fn(), hiking: true, onHikingChange },
+      props: { value: 'plan', onSelect: vi.fn(), overlays: ['fires'], onOverlayChange },
     });
     await fireEvent.click(button());
-    const box = screen.getByRole('menuitemcheckbox', { name: 'Sentiers de randonnée' });
+    const box = screen.getByRole('menuitemcheckbox', { name: 'Feux actifs (satellite)' });
     expect(box.getAttribute('aria-checked')).toBe('true');
     await fireEvent.click(box);
-    expect(onHikingChange).toHaveBeenCalledWith(false);
+    expect(onOverlayChange).toHaveBeenCalledWith('fires', false);
   });
 
   it('clavier : flèches pour parcourir, Échap pour fermer', async () => {
@@ -89,9 +105,9 @@ describe('BasemapPicker', () => {
     expect(document.activeElement).toBe(items[1]);
     await fireEvent.keyDown(menu, { key: 'ArrowUp' });
     await fireEvent.keyDown(menu, { key: 'ArrowUp' });
-    // Le calque des sentiers ferme la liste.
+    // Le dernier calque ferme la liste.
     expect(document.activeElement).toBe(
-      screen.getByRole('menuitemcheckbox', { name: 'Sentiers de randonnée' }),
+      screen.getByRole('menuitemcheckbox', { name: 'Radar de pluie' }),
     );
     await fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();

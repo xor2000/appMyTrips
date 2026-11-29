@@ -2,25 +2,33 @@
   import { tick } from 'svelte';
   import Check from 'lucide-svelte/icons/check';
   import Layers from 'lucide-svelte/icons/layers';
-  import type { MapStyleId } from '#lib/map/styles.ts';
+  import {
+    OVERLAY_GROUPS,
+    OVERLAY_LABELS,
+    type MapStyleId,
+    type OverlayId,
+  } from '#lib/map/styles.ts';
 
   interface Props {
     /** Fond affiché. */
     value: MapStyleId;
     /** Appelé quand l'utilisateur choisit un autre fond. */
     onSelect: (id: MapStyleId) => void;
-    /** Calque des sentiers de randonnée affiché. */
-    hiking: boolean;
-    /** Appelé quand l'utilisateur affiche ou masque le calque des sentiers. */
-    onHikingChange: (shown: boolean) => void;
+    /** Calques affichés (choix multiple). */
+    overlays: readonly OverlayId[];
+    /** Appelé quand l'utilisateur affiche ou masque un calque. */
+    onOverlayChange: (id: OverlayId, shown: boolean) => void;
   }
 
-  let { value, onSelect, hiking, onHikingChange }: Props = $props();
+  let { value, onSelect, overlays, onOverlayChange }: Props = $props();
 
   const OPTIONS: { id: MapStyleId; label: string }[] = [
     { id: 'plan', label: 'Plan' },
     { id: 'osmfr', label: 'Plan OSM France' },
+    { id: 'cyclosm', label: 'CyclOSM' },
     { id: 'topo', label: 'Topo' },
+    { id: 'ign', label: 'Plan IGN (France)' },
+    { id: 'ignphoto', label: 'Photos aériennes IGN' },
     { id: 'satellite', label: 'Satellite' },
   ];
 
@@ -111,18 +119,24 @@
           {#if value === option.id}<Check size={15} aria-hidden="true" />{/if}
         </button>
       {/each}
-      <div class="sep" role="separator"></div>
-      <!-- Calque : le menu reste ouvert, on peut aussi changer de fond. -->
-      <button
-        type="button"
-        role="menuitemcheckbox"
-        aria-checked={hiking}
-        tabindex="-1"
-        onclick={() => onHikingChange(!hiking)}
-      >
-        <span>Sentiers de randonnée</span>
-        {#if hiking}<Check size={15} aria-hidden="true" />{/if}
-      </button>
+      <!-- Calques groupés par thème : le menu reste ouvert, on peut en cocher plusieurs. -->
+      {#each OVERLAY_GROUPS as group (group.label)}
+        <div class="sep" role="separator"></div>
+        <span class="group" aria-hidden="true">{group.label}</span>
+        {#each group.ids as id (id)}
+          {@const shown = overlays.includes(id)}
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked={shown}
+            tabindex="-1"
+            onclick={() => onOverlayChange(id, !shown)}
+          >
+            <span>{OVERLAY_LABELS[id]}</span>
+            {#if shown}<Check size={15} aria-hidden="true" />{/if}
+          </button>
+        {/each}
+      {/each}
     </div>
   {/if}
   <button
@@ -174,6 +188,9 @@
     flex-direction: column;
     gap: 2px;
     min-width: 178px;
+    /* Fonds et calques nombreux : la liste défile si la carte est basse. */
+    max-height: min(70vh, 560px);
+    overflow-y: auto;
     padding: 5px;
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
@@ -212,5 +229,13 @@
   .menu button[aria-checked='true'] {
     background: var(--accent-soft);
     color: var(--accent-strong);
+  }
+
+  .group {
+    padding: 4px 10px 0;
+    color: var(--muted);
+    font: 800 10px var(--font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 </style>

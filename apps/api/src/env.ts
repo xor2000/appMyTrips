@@ -2,6 +2,8 @@
 export interface Bindings {
   ASSETS: Fetcher;
   DB: D1Database;
+  /** Photos des lieux : trips/<voyage>/steps/<étape>/<identifiant>. */
+  PHOTOS: R2Bucket;
   /** Secret (wrangler secret put) : signature HMAC des captchas. */
   AUTH_SECRET?: string;
   /** Administrateurs : e-mails séparés par des virgules. */

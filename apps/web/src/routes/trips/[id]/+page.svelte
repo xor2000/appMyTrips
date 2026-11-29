@@ -30,6 +30,7 @@
     type StayItem,
     type TripSnapshot,
     type Zone,
+    toKml,
   } from '@mytrips/core';
   import { untrack } from 'svelte';
   import { goto } from '$app/navigation';
@@ -40,7 +41,10 @@
     applyBatch,
     createLeg,
     deleteGpx,
+    deleteStepPhoto,
     putGpx,
+    putStepPhoto,
+    stepPhotoUrl,
     createStay,
     createStep,
     importIdeas,
@@ -130,6 +134,17 @@
   import DeleteGroupDialog from '#lib/components/steps/DeleteGroupDialog.svelte';
   import GroupDialog, { type GroupValues } from '#lib/components/steps/GroupDialog.svelte';
   import ImportMyMapsDialog from '#lib/components/steps/ImportMyMapsDialog.svelte';
+  import ExportMyMapsDialog from '#lib/components/steps/ExportMyMapsDialog.svelte';
+  import MyMapsMenu from '#lib/components/steps/MyMapsMenu.svelte';
+  import { downloadText } from '#lib/download.ts';
+  import { resizePhoto } from '#lib/photos/resize.ts';
+  import { loadPlaceWeather } from '#lib/weather/openMeteo.ts';
+  import {
+    dayKmlDocument,
+    ideasKmlDocument,
+    kmlFileName,
+    type MyMapsExportOptions,
+  } from '#lib/mymaps/export.ts';
   import IdeasPanel from '#lib/components/steps/IdeasPanel.svelte';
   import StayDialog, { type StayValues } from '#lib/components/steps/StayDialog.svelte';
   import StepEditor, { type NewPlaceResult } from '#lib/components/steps/StepEditor.svelte';
@@ -172,11 +187,16 @@
   let pendingPeriod = $state<{ values: TripFormValues; dates: string[] } | null>(null);
   /**
    * Fenêtre d'ajout ouverte : choix d'un nouveau lieu (bouton « Ajouter un lieu » de la carte), dossier
-   * (jour de l'en-tête, ou idées) ou import Google My Maps (idées).
+   * (jour de l'en-tête, ou idées) ou import Google My Maps (dans un jour, ou les idées).
    */
   let adding = $state<
-    { kind: 'place' } | { kind: 'group'; dayId: string | null } | { kind: 'import' } | null
+    | { kind: 'place' }
+    | { kind: 'group'; dayId: string | null }
+    | { kind: 'import'; dayId: string | null }
+    | null
   >(null);
+  /** Export Google My Maps ouvert : d'un jour, ou des idées (null). */
+  let exporting = $state<{ dayId: string | null } | null>(null);
   /** Lieu choisi, à compléter dans la fenêtre « Nouveau lieu » (étape, idée ou séjour). */
   let newPlace = $state<Place | null>(null);
   let editingStepId = $state<string | null>(null);
@@ -563,12 +583,33 @@
       : result.kind === 'step'
         ? { lat: result.input.lat!, lng: result.input.lng! }
         : { lat: result.values.lat, lng: result.values.lng };
+    // Photo réduite avant la création : une image illisible s'affiche dans la fenêtre, sans rien créer.
+    const photo = result.kind === 'step' && result.photo ? await resizePhoto(result.photo) : null;
     const moved = !samePoint(place, point);
     let address = place.address;
     if (moved) address = (await reversePlace(point).catch(() => null))?.address ?? null;
     if (result.kind === 'step') {
       const osmRef = moved ? null : (result.input.osmRef ?? null);
+      const known = new Set(steps.map((s) => s.id));
       await apply(() => createStep(id, version(), { ...result.input, address, osmRef }));
+      if (photo) {
+        // Le lieu créé : la seule nouvelle étape de ce nom et de ce point. Après un conflit de
+        // version (voyage rechargé sans création) ou une création simultanée ambiguë, rien.
+        const created = steps.filter(
+          (s) =>
+            !known.has(s.id) &&
+            s.kind === 'step' &&
+            s.name === result.input.name &&
+            s.lat === point.lat &&
+            s.lng === point.lng,
+        );
+        if (created.length === 1) {
+          // Le lieu existe déjà : un échec de la photo ne l'annule pas, il est signalé.
+          await applyQuietly(() => putStepPhoto(id, created[0]!.id, version(), photo));
+        } else {
+          notice = 'Photo non ajoutée : ouvrez le lieu pour l’ajouter.';
+        }
+      }
     } else {
       await apply(() => createStay(id, version(), { ...result.values, address }));
     }
@@ -614,6 +655,20 @@
     await apply(() => putGpx(id, stepId, version(), gpx));
   }
 
+  /** Photo du lieu modifié : réduite dans le navigateur, puis envoyée (remplace l'ancienne). */
+  async function uploadPhoto(file: File) {
+    const stepId = editingStepId;
+    if (!stepId) return;
+    const blob = await resizePhoto(file);
+    await apply(() => putStepPhoto(id, stepId, version(), blob));
+  }
+
+  async function removePhoto() {
+    const stepId = editingStepId;
+    if (!stepId) return;
+    await apply(() => deleteStepPhoto(id, stepId, version()));
+  }
+
   async function removeGpx() {
     const stepId = editingStepId;
     if (!stepId) return;
@@ -627,13 +682,53 @@
     adding = null;
   }
 
-  /** Dossiers d'idées (racines sans jour) : destinations d'un import My Maps. */
-  const ideaGroups = $derived(
-    sortByPosition(ideas.filter((s) => s.kind === 'group' && s.parentId === null)).map((g) => ({
-      id: g.id,
-      name: g.name,
-    })),
-  );
+  /** Dossiers d'un jour ou des idées (racines) : destinations d'un import My Maps. */
+  const importGroups = $derived.by(() => {
+    const a = adding;
+    if (a?.kind !== 'import') return [];
+    return sortByPosition(
+      steps.filter((s) => s.kind === 'group' && s.parentId === null && s.dayId === a.dayId),
+    ).map((g) => ({ id: g.id, name: g.name }));
+  });
+  const importDay = $derived.by(() => {
+    const a = adding;
+    return a?.kind === 'import' ? (days.find((d) => d.id === a.dayId) ?? null) : null;
+  });
+
+  /** Ce qu'exporte la fenêtre « Exporter vers Google My Maps » (jour ou idées). */
+  const exportTarget = $derived.by(() => {
+    if (!exporting || !trip) return null;
+    const target = exporting.dayId ? dayViews.find((v) => v.day.id === exporting?.dayId) : null;
+    if (exporting.dayId && !target) return null;
+    const title = target ? dayTitle(target.day.date) : 'Idées';
+    const count = target
+      ? target.items.reduce((n, i) => n + (i.kind === 'group' ? i.children.length : 1), 0)
+      : ideas.filter((s) => s.kind === 'step').length;
+    return {
+      view: target,
+      title,
+      subtitle: `${title} · ${plural(count, 'lieu', 'lieux')}`,
+      fileName: kmlFileName(trip.name, target ? target.day.date : 'idées'),
+    };
+  });
+
+  /** Couleur du thème (variable CSS) en #rrggbb, pour le fichier KML. */
+  function themeColor(cssVar: string): string | undefined {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(cssVar).trim();
+    return /^#[0-9a-f]{6}$/i.test(value) ? value : undefined;
+  }
+
+  /** Fichier KML du jour ou des idées, téléchargé par le navigateur (sans passer par l'API). */
+  function exportMyMaps(options: MyMapsExportOptions) {
+    const target = exportTarget;
+    if (!target || !trip) return;
+    const name = `${trip.name} · ${target.title}`;
+    const doc = target.view
+      ? dayKmlDocument(target.view, name, options, themeColor)
+      : ideasKmlDocument(ideas, name, options, themeColor);
+    downloadText(target.fileName, toKml(doc), 'application/vnd.google-earth.kml+xml');
+    exporting = null;
+  }
 
   /** Import Google My Maps : tous les lieux en une écriture, dans la destination choisie. */
   async function importMyMaps(payload: IdeasImportInput) {
@@ -819,12 +914,19 @@
       const step = target.point.stepId
         ? steps.find((x) => x.id === target.point.stepId)
         : undefined;
-      return step
-        ? stepPopupContent(step, days, canEdit, {
-            edit: (stepId) => (editingStepId = stepId),
-            remove: askDeleteById,
-          })
-        : null;
+      if (!step) return null;
+      const content = stepPopupContent(
+        step,
+        days,
+        canEdit,
+        { edit: (stepId) => (editingStepId = stepId), remove: askDeleteById },
+        step.photo ? stepPhotoUrl(id, step.id, step.photo) : null,
+      );
+      const { lat, lng } = step;
+      if (lat === null || lng === null) return content;
+      // Météo du jour du lieu (aujourd'hui pour une idée), et qualité de l'air actuelle.
+      const date = days.find((d) => d.id === step.dayId)?.date ?? null;
+      return { ...content, weather: () => loadPlaceWeather(lat, lng, date) };
     }
     if (target.kind === 'leg') {
       const leg = legs.find((l) => legPairKey(l.fromKey, l.toKey) === target.key);
@@ -1409,19 +1511,6 @@
         <div class="day-head">
           <div class="day-title">
             <h2>{dayTitle(d.date)}</h2>
-            {#if canEdit}
-              <!-- Ajout d'un dossier dans ce jour, près de la barre du temps. -->
-              <button
-                type="button"
-                class="icon-btn add-folder"
-                aria-label="Nouveau dossier"
-                title="Nouveau dossier"
-                onclick={() => {
-                  selectedDay = d.id;
-                  adding = { kind: 'group', dayId: d.id };
-                }}><FolderPlus size={16} aria-hidden="true" /></button
-              >
-            {/if}
           </div>
           <p class="hours">{dayHoursLabel(d.dayStart ?? trip.dayStart, d.dayEnd ?? trip.dayEnd)}</p>
         </div>
@@ -1435,7 +1524,32 @@
             }}
           >
             {#snippet aside()}
-              <DensitySwitch value={density} onChange={changeDensity} />
+              <DensitySwitch value={density} onChange={changeDensity}>
+                <!-- Outils du jour dans l'encart : Google My Maps, puis nouveau dossier. -->
+                <MyMapsMenu
+                  buttonClass="tool"
+                  iconSize={14}
+                  onImport={canEdit
+                    ? () => {
+                        selectedDay = d.id;
+                        adding = { kind: 'import', dayId: d.id };
+                      }
+                    : undefined}
+                  onExport={() => (exporting = { dayId: d.id })}
+                />
+                {#if canEdit}
+                  <button
+                    type="button"
+                    class="tool"
+                    aria-label="Nouveau dossier"
+                    title="Nouveau dossier"
+                    onclick={() => {
+                      selectedDay = d.id;
+                      adding = { kind: 'group', dayId: d.id };
+                    }}><FolderPlus size={14} aria-hidden="true" /></button
+                  >
+                {/if}
+              </DensitySwitch>
             {/snippet}
           </DaySummary>
         {/if}
@@ -1470,7 +1584,8 @@
           {canEdit}
           highlighted={highlighted ?? selectedKey}
           onAddGroup={() => (adding = { kind: 'group', dayId: null })}
-          onImport={() => (adding = { kind: 'import' })}
+          onImport={() => (adding = { kind: 'import', dayId: null })}
+          onExport={() => (exporting = { dayId: null })}
           onEdit={openStep}
           onContextMenu={openContextMenu}
           onDrop={drop}
@@ -1696,11 +1811,22 @@
     <GroupDialog onSave={addGroup} onClose={() => (adding = null)} />
   {/if}
 
-  {#if adding?.kind === 'import'}
+  {#if adding?.kind === 'import' && (adding.dayId === null || importDay)}
     <ImportMyMapsDialog
-      groups={ideaGroups}
+      groups={importGroups}
+      day={importDay ? { id: importDay.id, label: dayTitle(importDay.date) } : undefined}
       onImport={importMyMaps}
       onClose={() => (adding = null)}
+    />
+  {/if}
+
+  {#if exportTarget}
+    <ExportMyMapsDialog
+      subtitle={exportTarget.subtitle}
+      fileName={exportTarget.fileName}
+      withLegs={exportTarget.view !== null && exportTarget.view !== undefined}
+      onExport={exportMyMaps}
+      onClose={() => (exporting = null)}
     />
   {/if}
 
@@ -1725,6 +1851,9 @@
       onDelete={() => askDelete(editingStep)}
       onImportGpx={importGpx}
       onRemoveGpx={removeGpx}
+      photoUrl={editingStep.photo ? stepPhotoUrl(id, editingStep.id, editingStep.photo) : null}
+      onUploadPhoto={uploadPhoto}
+      onRemovePhoto={removePhoto}
       onClose={() => (editingStepId = null)}
     />
   {/if}
@@ -1949,11 +2078,6 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-  }
-
-  .add-folder {
-    width: 28px;
-    height: 28px;
   }
 
   .day-head {
