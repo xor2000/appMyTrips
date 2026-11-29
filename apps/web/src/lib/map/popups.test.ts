@@ -54,6 +54,11 @@ describe('stepPopupContent (comme buildPoiPopup de la référence)', () => {
     expect(stepPopupContent(makeStep({ dayId: 'x' }), days, true, handlers).category).toBe('Musée');
   });
 
+  it('photo : URL transmise, absente sinon', () => {
+    expect(stepPopupContent(makeStep(), days, true, handlers, '/p/1').photo).toBe('/p/1');
+    expect(stepPopupContent(makeStep(), days, true, handlers).photo).toBeUndefined();
+  });
+
   it('lecture seule : aucune action', () => {
     expect(stepPopupContent(makeStep(), days, false, handlers).actions).toEqual([]);
   });

@@ -23,6 +23,7 @@ import {
 import { registerBatchRoute } from './batch';
 import { registerInvitationRoutes } from './invitations';
 import { dayBoundsOk, invalidDayBoundsBody, planDayUpdate } from './plans';
+import { registerPhotoRoutes } from './photos';
 import { registerStepRoutes } from './steps';
 import { registerZoneRoutes } from './zones';
 
@@ -166,6 +167,7 @@ trips.delete('/:id', access('owner'), async (c) => {
   const db = c.env.DB;
   await db.batch([
     db.prepare('DELETE FROM legs WHERE trip_id = ?').bind(id),
+    db.prepare('DELETE FROM step_photos WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM steps WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM stays WHERE trip_id = ?').bind(id),
     db.prepare('DELETE FROM zones WHERE trip_id = ?').bind(id),
@@ -225,6 +227,7 @@ trips.delete('/:id/members/:email', access('owner'), async (c) => {
 });
 
 registerStepRoutes(trips);
+registerPhotoRoutes(trips);
 registerZoneRoutes(trips);
 registerInvitationRoutes(trips);
 registerBatchRoute(trips);

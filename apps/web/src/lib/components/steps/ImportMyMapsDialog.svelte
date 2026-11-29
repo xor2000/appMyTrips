@@ -9,14 +9,16 @@
   import Modal from '../Modal.svelte';
 
   interface Props {
-    /** Dossiers d'idées (racines sans jour) proposés comme destination. */
+    /** Dossiers de la liste visée (idées, ou jour) proposés comme destination. */
     groups: { id: string; name: string }[];
+    /** Jour visé (libellé affiché) ; sans lui, l'import va dans les idées. */
+    day?: { id: string; label: string };
     /** Enregistre l'import (une seule écriture) ; une erreur s'affiche dans la fenêtre. */
     onImport: (payload: IdeasImportInput) => Promise<void>;
     onClose: () => void;
   }
 
-  let { groups, onImport, onClose }: Props = $props();
+  let { groups, day, onImport, onClose }: Props = $props();
 
   /** Taille maximale du fichier lu : au-delà, la lecture figerait le navigateur. */
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -66,10 +68,15 @@
       error = 'Donnez un nom au nouveau dossier.';
       return;
     }
+    const target = day ? { dayId: day.id } : {};
     const payload: IdeasImportInput =
       destination === 'new'
-        ? { newGroup: { name }, places: parsed.places }
-        : { parentId: destination === 'root' ? null : destination, places: parsed.places };
+        ? { ...target, newGroup: { name }, places: parsed.places }
+        : {
+            ...target,
+            parentId: destination === 'root' ? null : destination,
+            places: parsed.places,
+          };
     busy = true;
     error = null;
     try {
@@ -84,7 +91,9 @@
 
 <Modal
   title="Importer depuis Google My Maps"
-  subtitle="Les lieux du fichier deviennent des idées, prêtes à être glissées dans un jour."
+  subtitle={day
+    ? `Les lieux du fichier sont ajoutés à la fin de ${day.label}.`
+    : 'Les lieux du fichier deviennent des idées, prêtes à être glissées dans un jour.'}
   {onClose}
 >
   <form id="mymaps-form" class="form" onsubmit={submit} novalidate>
@@ -114,7 +123,7 @@
         Importer dans
         <select bind:value={destination} onchange={() => (error = null)}>
           <option value="new">Un nouveau dossier</option>
-          <option value="root">Les idées, sans dossier</option>
+          <option value="root">{day ? 'Le jour, sans dossier' : 'Les idées, sans dossier'}</option>
           {#each groups as g (g.id)}
             <option value={g.id}>Dossier « {g.name} »</option>
           {/each}

@@ -1,3 +1,4 @@
+import type { PlaceWeather } from '#lib/weather/openMeteo.ts';
 import {
   LEG_MODE_INFO,
   STEP_TYPE_INFO,
@@ -64,6 +65,10 @@ export interface MapPopupContent {
   title: string;
   /** Adresse, sous le nom et avant les notes (étape ou idée). */
   address?: string;
+  /** URL de la photo du lieu, en tête de la popup. */
+  photo?: string;
+  /** Météo et qualité de l'air du lieu, chargées à l'ouverture (Open-Meteo). */
+  weather?: () => Promise<PlaceWeather | null>;
   notes: string;
   /** Infos séparées par « · » (distance, durée). */
   meta: string[];
@@ -82,6 +87,7 @@ export function stepPopupContent(
   days: readonly Day[],
   canEdit: boolean,
   handlers: { edit: (stepId: string) => void; remove: (stepId: string) => void },
+  photoUrl?: string | null,
 ): MapPopupContent {
   const index = step.dayId === null ? -1 : days.findIndex((d) => d.id === step.dayId);
   const context = step.dayId === null ? 'Idée' : index >= 0 ? `J${index + 1}` : null;
@@ -92,6 +98,7 @@ export function stepPopupContent(
     ...(step.type ? { icon: step.type } : {}),
     title: step.name,
     ...(step.address ? { address: step.address } : {}),
+    ...(photoUrl ? { photo: photoUrl } : {}),
     notes: step.notes,
     meta: [],
     chip: null,

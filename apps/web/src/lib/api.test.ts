@@ -3,6 +3,9 @@ import {
   ApiError,
   applyBatch,
   deleteGpx,
+  deleteStepPhoto,
+  putStepPhoto,
+  stepPhotoUrl,
   putGpx,
   createLeg,
   createStay,
@@ -411,5 +414,25 @@ describe('GPX', () => {
     const del = json(200, {});
     await deleteGpx('t1', 's1', 4, del);
     expect(firstCall(del)[1].method).toBe('DELETE');
+  });
+
+  describe('photo d’un lieu', () => {
+    it('envoie l’image brute avec son type et la version, retire, et construit l’URL', async () => {
+      const put = json(200, {});
+      const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/webp' });
+      await putStepPhoto('t1', 's1', 3, blob, put);
+      const [path, init] = firstCall(put);
+      expect(path).toBe('/api/trips/t1/steps/s1/photo');
+      expect(init.method).toBe('PUT');
+      expect(init.body).toBe(blob);
+      const headers = new Headers(init.headers);
+      expect(headers.get('content-type')).toBe('image/webp');
+      expect(headers.get('if-match')).toBe('3');
+      const del = json(200, {});
+      await deleteStepPhoto('t1', 's1', 4, del);
+      expect(firstCall(del)[0]).toBe('/api/trips/t1/steps/s1/photo');
+      expect(firstCall(del)[1].method).toBe('DELETE');
+      expect(stepPhotoUrl('t1', 's1', 'p9')).toBe('/api/trips/t1/steps/s1/photo/p9');
+    });
   });
 });

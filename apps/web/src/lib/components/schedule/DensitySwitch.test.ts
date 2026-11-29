@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
+import { createRawSnippet } from 'svelte';
 import { describe, expect, it, vi } from 'vitest';
 import DensitySwitch from './DensitySwitch.svelte';
 
@@ -13,6 +14,18 @@ describe('DensitySwitch', () => {
     expect(screen.getByRole('button', { name: 'Compact' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
+  });
+
+  it('outils du jour : dans le même encart, après les deux tailles, hors du groupe', () => {
+    const children = createRawSnippet(() => ({
+      render: () => '<button type="button" aria-label="Nouveau dossier">+</button>',
+    }));
+    render(DensitySwitch, { props: { value: 'normal', onChange: vi.fn(), children } });
+    const group = screen.getByRole('group', { name: 'Taille des lieux' });
+    const tool = screen.getByRole('button', { name: 'Nouveau dossier' });
+    expect(group.contains(tool)).toBe(false);
+    expect(group.parentElement?.contains(tool)).toBe(true);
+    expect(group.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('un clic transmet la taille choisie', async () => {

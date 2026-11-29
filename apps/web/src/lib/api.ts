@@ -63,6 +63,9 @@ const MESSAGES: Record<string, string> = {
   unknown_user: 'Aucun compte avec cet e-mail.',
   bad_origin: 'Requête refusée : rechargez la page.',
   auth_not_configured: 'L’authentification n’est pas configurée sur le serveur.',
+  unsupported_type: 'Format d’image non pris en charge (JPEG, PNG ou WebP).',
+  invalid_image: 'Ce fichier n’est pas une image valide.',
+  too_large: 'Fichier trop gros.',
 };
 
 let onUnauthorized: (() => void) | null = null;
@@ -87,7 +90,10 @@ export class ApiError extends Error {
 async function request<T>(fetcher: Fetcher, path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('accept', 'application/json');
-  if (init.body !== undefined) headers.set('content-type', 'application/json');
+  // JSON par défaut ; un envoi de fichier (photo) précise son propre type.
+  if (init.body !== undefined && !headers.has('content-type')) {
+    headers.set('content-type', 'application/json');
+  }
   const res = await fetcher(path, { ...init, headers });
   if (!res.ok) {
     let body: Record<string, unknown> = {};
@@ -513,6 +519,39 @@ export function putGpx(
     `/api/trips/${tripId}/steps/${stepId}/gpx`,
     versioned(version, 'PUT', { gpx }),
   );
+}
+
+/** Photo d'un lieu (déjà réduite par le navigateur) : remplace la précédente. */
+export function putStepPhoto(
+  tripId: string,
+  stepId: string,
+  version: number,
+  photo: Blob,
+  fetcher: Fetcher = fetch,
+): Promise<TripSnapshot> {
+  return request(fetcher, `/api/trips/${tripId}/steps/${stepId}/photo`, {
+    method: 'PUT',
+    headers: { 'if-match': String(version), 'content-type': photo.type },
+    body: photo,
+  });
+}
+
+export function deleteStepPhoto(
+  tripId: string,
+  stepId: string,
+  version: number,
+  fetcher: Fetcher = fetch,
+): Promise<TripSnapshot> {
+  return request(
+    fetcher,
+    `/api/trips/${tripId}/steps/${stepId}/photo`,
+    versioned(version, 'DELETE'),
+  );
+}
+
+/** URL de l'image (servie par l'API après contrôle des droits ; immuable par identifiant). */
+export function stepPhotoUrl(tripId: string, stepId: string, photoId: string): string {
+  return `/api/trips/${tripId}/steps/${stepId}/photo/${photoId}`;
 }
 
 export function deleteGpx(

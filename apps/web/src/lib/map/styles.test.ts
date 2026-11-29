@@ -1,7 +1,13 @@
 import type { StyleSpecification } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import {
+  fetchRadarFrame,
   guardMissingNumbers,
+  OVERLAY_GROUPS,
+  OVERLAY_IDS,
+  OVERLAY_LABELS,
+  overlayLayer,
+  overlaySource,
   HIKING_LAYER,
   HIKING_SOURCE,
   missingImageResolver,
@@ -292,5 +298,119 @@ describe('sentiers de randonnée', () => {
     expect(overlayBeforeId([{ id: 'fond' }, { id: 'osmfr', source: 'osmfr' }], ['legs'])).toBe(
       undefined,
     );
+  });
+});
+
+describe('nouveaux fonds sans clé : IGN et CyclOSM', () => {
+  const tilesOf = (id: 'ign' | 'ignphoto' | 'cyclosm') => {
+    const style = styleFor(id) as StyleSpecification;
+    const source = Object.values(style.sources)[0] as { tiles: string[]; attribution: string };
+    return source;
+  };
+
+  it('Plan IGN et photographies aériennes : WMTS de la Géoplateforme, mention IGN', () => {
+    const plan = tilesOf('ign');
+    expect(plan.tiles[0]).toContain('https://data.geopf.fr/wmts?');
+    expect(plan.tiles[0]).toContain('LAYER=GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2');
+    expect(plan.tiles[0]).toContain('TILEMATRIX={z}&TILEROW={y}&TILECOL={x}');
+    expect(plan.attribution).toContain('IGN');
+    const photo = tilesOf('ignphoto');
+    expect(photo.tiles[0]).toContain('LAYER=ORTHOIMAGERY.ORTHOPHOTOS');
+    expect(photo.tiles[0]).toContain('FORMAT=image/jpeg');
+  });
+
+  it('CyclOSM : tuiles d’OpenStreetMap France, mention CyclOSM', () => {
+    const cyclosm = tilesOf('cyclosm');
+    expect(cyclosm.tiles[0]).toMatch(
+      /^https:\/\/[abc]\.tile-cyclosm\.openstreetmap\.fr\/cyclosm\//,
+    );
+    expect(cyclosm.attribution).toContain('CyclOSM');
+  });
+});
+
+describe('calques (superpositions)', () => {
+  const now = new Date('2026-11-29T10:00:00Z');
+
+  it('groupes et libellés : activités, feux de forêt, météo', () => {
+    expect(OVERLAY_GROUPS.map((g) => g.label)).toEqual(['Activités', 'Feux de forêt', 'Météo']);
+    expect(OVERLAY_GROUPS.flatMap((g) => g.ids)).toEqual([...OVERLAY_IDS]);
+    expect(OVERLAY_LABELS.hiking).toBe('Sentiers de randonnée');
+  });
+
+  it('Waymarked Trails : véloroutes, VTT, pistes de ski', () => {
+    expect(overlaySource('cycling', { now })!.tiles[0]).toBe(
+      'https://tile.waymarkedtrails.org/cycling/{z}/{x}/{y}.png',
+    );
+    expect(overlaySource('mtb', { now })!.tiles[0]).toContain('/mtb/');
+    expect(overlaySource('slopes', { now })!.tiles[0]).toContain('/slopes/');
+    expect(overlaySource('hiking', { now })!.tiles).toEqual(HIKING_SOURCE.tiles);
+  });
+
+  it('feux actifs : WMS NASA GIBS (VIIRS), image de la veille', () => {
+    const tile = overlaySource('fires', { now })!.tiles[0]!;
+    expect(tile).toContain('https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi?');
+    expect(tile).toContain('LAYERS=VIIRS_NOAA20_Thermal_Anomalies_375m_All');
+    expect(tile).toContain('BBOX={bbox-epsg-3857}');
+    expect(tile).toContain('TIME=2026-11-28');
+  });
+
+  it('danger d’incendie : WMS EFFIS (indice FWI), prévision du jour', () => {
+    const source = overlaySource('fireDanger', { now })!;
+    expect(source.tiles[0]).toContain('https://maps.effis.emergency.copernicus.eu/effis?');
+    expect(source.tiles[0]).toContain('LAYERS=mf010.fwi');
+    expect(source.tiles[0]).toContain('TIME=2026-11-29');
+    expect(source.attribution).toContain('EFFIS');
+  });
+
+  it('radar de pluie : seulement avec une image RainViewer connue, zoom 7 au plus', () => {
+    expect(overlaySource('radar', { now })).toBeNull();
+    const source = overlaySource('radar', {
+      now,
+      radar: { host: 'https://tilecache.rainviewer.com', path: '/v2/radar/abc' },
+    })!;
+    expect(source.tiles[0]).toBe(
+      'https://tilecache.rainviewer.com/v2/radar/abc/256/{z}/{x}/{y}/2/1_1.png',
+    );
+    expect(source.maxzoom).toBe(7);
+    expect(source.attribution).toContain('RainViewer');
+  });
+
+  it('couche : identifiant et source « overlay-<id> », un peu transparente', () => {
+    expect(overlayLayer('fires')).toMatchObject({
+      id: 'overlay-fires',
+      type: 'raster',
+      source: 'overlay-fires',
+    });
+  });
+
+  it('dernière image du radar lue dans weather-maps.json ; null si la réponse est inutilisable', async () => {
+    const ok = async () =>
+      new Response(
+        JSON.stringify({
+          host: 'https://tilecache.rainviewer.com',
+          radar: { past: [{ path: '/v2/radar/a' }, { path: '/v2/radar/b' }] },
+        }),
+      );
+    expect(await fetchRadarFrame(ok as typeof fetch)).toEqual({
+      host: 'https://tilecache.rainviewer.com',
+      path: '/v2/radar/b',
+    });
+    const foreign = async () =>
+      new Response(
+        JSON.stringify({ host: 'https://evil.example', radar: { past: [{ path: '/v2/x' }] } }),
+      );
+    expect(await fetchRadarFrame(foreign as typeof fetch)).toBeNull();
+    const plain = async () =>
+      new Response(
+        JSON.stringify({
+          host: 'http://tilecache.rainviewer.com',
+          radar: { past: [{ path: '/v2/x' }] },
+        }),
+      );
+    expect(await fetchRadarFrame(plain as typeof fetch)).toBeNull();
+    const empty = async () => new Response(JSON.stringify({ radar: { past: [] } }));
+    expect(await fetchRadarFrame(empty as typeof fetch)).toBeNull();
+    const down = async () => new Response('x', { status: 500 });
+    expect(await fetchRadarFrame(down as typeof fetch)).toBeNull();
   });
 });

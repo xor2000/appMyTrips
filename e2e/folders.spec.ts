@@ -118,9 +118,13 @@ test('bouton dossier de l’en-tête du jour ; plus de « Nouveau dossier » sou
   page,
 }) => {
   await tripWithIdea(page);
-  // Le bouton de l'en-tête du jour, près de la barre du temps, est une icône.
+  // Le bouton du jour, une icône, est dans l'encart sous la barre du temps (après Normal / Compact).
   const add = page.getByRole('button', { name: 'Nouveau dossier', exact: true });
   await expect(add).toHaveCount(1);
+  await expect(
+    page.getByTestId('day-under-bar').getByRole('button', { name: 'Nouveau dossier', exact: true }),
+  ).toHaveCount(1);
+  await expect(page.locator('.day-title').getByRole('button')).toHaveCount(0);
   await expect(add).toHaveText('');
   await add.click();
   const dialog = page.getByRole('dialog', { name: 'Nouveau dossier' });

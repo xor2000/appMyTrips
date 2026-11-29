@@ -110,3 +110,28 @@ export async function addMember(tripId: string, email: string, role: 'viewer' | 
     .bind(tripId, email, role, new Date().toISOString())
     .run();
 }
+
+/** Appel avec un corps brut (fichier binaire) ; réponse JSON, ou corps binaire en `bytes`. */
+export async function callRaw(
+  user: string,
+  method: string,
+  path: string,
+  body?: BodyInit,
+  headers: Record<string, string> = {},
+) {
+  const res = await createApp({ auth: testAuth }).request(
+    path,
+    { method, headers: { 'x-test-user': user, origin: 'http://localhost', ...headers }, body },
+    env,
+  );
+  const type = res.headers.get('content-type') ?? '';
+  if (type.includes('application/json')) {
+    return { status: res.status, body: await res.json<any>(), bytes: null, headers: res.headers };
+  }
+  return {
+    status: res.status,
+    body: null,
+    bytes: new Uint8Array(await res.arrayBuffer()),
+    headers: res.headers,
+  };
+}

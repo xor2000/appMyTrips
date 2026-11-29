@@ -185,6 +185,16 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
 - **`.dev.vars` et tests** : `@cloudflare/vitest-plugin` charge `apps/api/.dev.vars`. Un test ne doit
   jamais dépendre de ce fichier local : fixer explicitement les bindings concernés
   (ex. `AUTH_SECRET` et `ADMIN_EMAILS` dans `vitest.config.ts`).
+- **Photos des lieux (D1, table `step_photos`)** : pas de R2 (carte bancaire exigée). Le
+  navigateur réduit l'image (`lib/photos/resize.ts`, 1280 px, 1 Mo au plus), le Worker vérifie type
+  et signature puis écrit image et `steps.photo_id` dans la même transaction (`routes/photos.ts`).
+  `getSteps` ne doit jamais lire `step_photos` (instantané léger). Toute suppression d'étape ou
+  de voyage doit aussi supprimer ses lignes de `step_photos`, dans le même lot. Tests d'API :
+  `callRaw` (corps binaire) de `test/helpers.ts`.
+- **E2E Google My Maps et dossiers** : l'import et l'export passent par le bouton « Google My Maps »
+  (encart sous la barre du temps du jour, ou en-tête des idées) puis l'entrée du menu
+  (`getByRole('menuitem', { name: /Importer depuis/ })`) ; « Nouveau dossier » d'un jour est dans
+  cet encart (`getByTestId('day-under-bar')`).
 - **Illustrations des voyages** (`apps/web/src/lib/illustrations/`) : SVG dessinés pour le projet,
   couleurs uniquement `var(--illu-*)` (définies dans `carnet.css`), sans attribut `id`. Une
   nouvelle illustration demande son identifiant dans `core/illustration` et ses deux fichiers

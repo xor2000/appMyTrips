@@ -80,6 +80,59 @@ describe('POST /api/trips/:id/steps/import', () => {
     expect(roots.map((s) => s.name)).toEqual(['Avant', 'Astérix et Obélix']);
   });
 
+  it('dans un jour : à la fin du jour, ou dans un nouveau dossier du jour', async () => {
+    const t = await createTrip();
+    const day = t.days[1].id;
+    await addStep(t.trip.id, 1, { dayId: day, type: 'museum', name: 'Avant', lat: 50, lng: 4 });
+    let res = await importIdeas(t.trip.id, 2, { dayId: day, places: PLACES.slice(0, 2) });
+    expect(res.status).toBe(201);
+    const roots = res.body.steps
+      .filter((s) => s.dayId === day && s.parentId === null)
+      .sort(byPosition);
+    expect(roots.map((s) => s.name)).toEqual(['Avant', 'Astérix et Obélix', 'Boule et Bill']);
+    expect(res.body.steps.filter((s) => s.dayId === null)).toHaveLength(0);
+
+    res = await importIdeas(t.trip.id, 3, {
+      dayId: day,
+      newGroup: { name: 'BD' },
+      places: PLACES.slice(2),
+    });
+    expect(res.status).toBe(201);
+    const group = res.body.steps.find((s) => s.kind === 'group');
+    expect(group).toMatchObject({ name: 'BD', dayId: day, parentId: null });
+    const child = res.body.steps.find((s) => s.parentId === group.id);
+    expect(child).toMatchObject({ name: 'Gaston Lagaffe', dayId: day });
+    const ordered = res.body.steps
+      .filter((s) => s.dayId === day && s.parentId === null)
+      .sort(byPosition);
+    expect(ordered.at(-1).id).toBe(group.id);
+  });
+
+  it('dans un dossier du jour ; refuse un dossier d’idées ou un jour inconnu (400)', async () => {
+    const t = await createTrip();
+    const day = t.days[0].id;
+    let snap: Snap = await addStep(t.trip.id, 1, { dayId: day, kind: 'group', name: 'J1' });
+    const dayGroup = snap.steps[0];
+    let res = await importIdeas(t.trip.id, 2, {
+      dayId: day,
+      parentId: dayGroup.id,
+      places: PLACES.slice(0, 1),
+    });
+    expect(res.status).toBe(201);
+    expect(res.body.steps.find((s) => s.parentId === dayGroup.id)).toMatchObject({ dayId: day });
+
+    snap = await addStep(t.trip.id, 3, { dayId: null, kind: 'group', name: 'Idées' });
+    const ideaGroup = snap.steps.find((s) => s.name === 'Idées');
+    res = await importIdeas(t.trip.id, 4, { dayId: day, parentId: ideaGroup.id, places: PLACES });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_parent');
+
+    const other = await createTrip();
+    res = await importIdeas(t.trip.id, 4, { dayId: other.days[0].id, places: PLACES });
+    expect(res.status).toBe(400);
+    expect(res.body.error).toBe('invalid_day');
+  });
+
   it('refuse un dossier d’un jour, une étape, ou un dossier d’un autre voyage (400)', async () => {
     const t = await createTrip();
     let snap: Snap = await addStep(t.trip.id, 1, {

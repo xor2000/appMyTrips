@@ -83,13 +83,207 @@ export function overlayBeforeId(
   return layers.find((l) => typeof l.source === 'string' && appSources.includes(l.source))?.id;
 }
 
-export type MapStyleId = 'plan' | 'osmfr' | 'topo' | 'satellite';
+export type MapStyleId = 'plan' | 'osmfr' | 'cyclosm' | 'topo' | 'ign' | 'ignphoto' | 'satellite';
+
+/** Style d'une seule source raster. */
+function rasterStyle(id: string, source: RasterSourceSpecification): StyleSpecification {
+  return { version: 8, sources: { [id]: source }, layers: [{ id, type: 'raster', source: id }] };
+}
+
+const IGN_ATTRIBUTION =
+  '© <a href="https://www.ign.fr" target="_blank" rel="noopener">IGN</a> – Géoplateforme (Licence Ouverte)';
+
+/** Tuile WMTS de la Géoplateforme IGN (accès sans clé), grille Web Mercator « PM ». */
+const ignTile = (layer: string, format: string) =>
+  `https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=${layer}&STYLE=normal&TILEMATRIXSET=PM&FORMAT=${format}&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}`;
+
+/** Plan IGN (France), tuiles raster. */
+export const IGN_STYLE = rasterStyle('ign', {
+  type: 'raster',
+  tiles: [ignTile('GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2', 'image/png')],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: `Plan : ${IGN_ATTRIBUTION}`,
+});
+
+/** Photographies aériennes IGN (France). */
+export const IGN_PHOTO_STYLE = rasterStyle('ignphoto', {
+  type: 'raster',
+  tiles: [ignTile('ORTHOIMAGERY.ORTHOPHOTOS', 'image/jpeg')],
+  tileSize: 256,
+  maxzoom: 19,
+  attribution: `Photographies : ${IGN_ATTRIBUTION}`,
+});
+
+/** CyclOSM (OpenStreetMap France) : pistes et itinéraires cyclables. */
+export const CYCLOSM_STYLE = rasterStyle('cyclosm', {
+  type: 'raster',
+  tiles: ['a', 'b', 'c'].map(
+    (s) => `https://${s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png`,
+  ),
+  tileSize: 256,
+  maxzoom: 20,
+  attribution:
+    'Carte : <a href="https://www.cyclosm.org" target="_blank" rel="noopener">CyclOSM</a> (OSM France) · Données : © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">contributeurs OpenStreetMap</a>',
+});
 
 /** Le satellite part du style Liberty (libellés et routes), transformé par `transformFor`. */
 export function styleFor(id: MapStyleId): string | StyleSpecification {
   if (id === 'topo') return TOPO_STYLE;
   if (id === 'osmfr') return OSMFR_STYLE;
+  if (id === 'cyclosm') return CYCLOSM_STYLE;
+  if (id === 'ign') return IGN_STYLE;
+  if (id === 'ignphoto') return IGN_PHOTO_STYLE;
   return PLAN_STYLE_URL;
+}
+
+/**
+ * Calques superposables, gratuits et sans clé (choix multiple, sur n'importe quel fond) : posés
+ * sous les couches de l'appli (`overlayBeforeId`).
+ */
+export const OVERLAY_IDS = [
+  'hiking',
+  'cycling',
+  'mtb',
+  'slopes',
+  'fires',
+  'fireDanger',
+  'radar',
+] as const;
+export type OverlayId = (typeof OVERLAY_IDS)[number];
+
+export const OVERLAY_LABELS: Record<OverlayId, string> = {
+  hiking: 'Sentiers de randonnée',
+  cycling: 'Véloroutes',
+  mtb: 'VTT',
+  slopes: 'Pistes de ski',
+  fires: 'Feux actifs (satellite)',
+  fireDanger: 'Danger d’incendie (Europe)',
+  radar: 'Radar de pluie',
+};
+
+export const OVERLAY_GROUPS: { label: string; ids: OverlayId[] }[] = [
+  { label: 'Activités', ids: ['hiking', 'cycling', 'mtb', 'slopes'] },
+  { label: 'Feux de forêt', ids: ['fires', 'fireDanger'] },
+  { label: 'Météo', ids: ['radar'] },
+];
+
+/** Image radar RainViewer (la plus récente), lue dans weather-maps.json. */
+export interface RadarFrame {
+  host: string;
+  path: string;
+}
+
+const waymarked = (theme: string): RasterSourceSpecification & { tiles: string[] } => ({
+  ...HIKING_SOURCE,
+  tiles: [`https://tile.waymarkedtrails.org/${theme}/{z}/{x}/{y}.png`],
+  attribution: HIKING_SOURCE.attribution!.replace(
+    'https://hiking.waymarkedtrails.org',
+    `https://${theme}.waymarkedtrails.org`,
+  ),
+});
+
+/** Date UTC « AAAA-MM-JJ », décalée de `days` jours. */
+const utcDate = (now: Date, days = 0) =>
+  new Date(now.getTime() + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Requête WMS d'une tuile (MapLibre remplace {bbox-epsg-3857}). */
+function wmsTile(base: string, layer: string, time: string, version: '1.1.1' | '1.3.0') {
+  const crs = version === '1.3.0' ? 'CRS' : 'SRS';
+  return (
+    `${base}?SERVICE=WMS&REQUEST=GetMap&VERSION=${version}&LAYERS=${layer}&STYLES=` +
+    `&FORMAT=image/png&TRANSPARENT=true&${crs}=EPSG:3857&WIDTH=256&HEIGHT=256` +
+    `&BBOX={bbox-epsg-3857}&TIME=${time}`
+  );
+}
+
+/**
+ * Source d'un calque. Feux : image de la veille (journée complète) ; danger d'incendie :
+ * prévision du jour ; radar : null tant que l'image RainViewer n'est pas connue.
+ */
+export function overlaySource(
+  id: OverlayId,
+  context: { now: Date; radar?: RadarFrame | null },
+): (RasterSourceSpecification & { tiles: string[] }) | null {
+  switch (id) {
+    case 'hiking':
+      return { ...HIKING_SOURCE, tiles: [...HIKING_SOURCE.tiles] };
+    case 'cycling':
+    case 'mtb':
+    case 'slopes':
+      return waymarked(id);
+    case 'fires':
+      return {
+        type: 'raster',
+        tiles: [
+          wmsTile(
+            'https://gibs.earthdata.nasa.gov/wms/epsg3857/best/wms.cgi',
+            'VIIRS_NOAA20_Thermal_Anomalies_375m_All',
+            utcDate(context.now, -1),
+            '1.3.0',
+          ),
+        ],
+        tileSize: 256,
+        attribution:
+          'Feux : <a href="https://earthdata.nasa.gov/gibs" target="_blank" rel="noopener">NASA GIBS</a> (VIIRS)',
+      };
+    case 'fireDanger':
+      return {
+        type: 'raster',
+        tiles: [
+          wmsTile(
+            'https://maps.effis.emergency.copernicus.eu/effis',
+            'mf010.fwi',
+            utcDate(context.now),
+            '1.1.1',
+          ),
+        ],
+        tileSize: 256,
+        attribution:
+          'Danger d’incendie : <a href="https://forest-fire.emergency.copernicus.eu" target="_blank" rel="noopener">EFFIS</a> (Copernicus)',
+      };
+    case 'radar':
+      if (!context.radar) return null;
+      return {
+        type: 'raster',
+        tiles: [`${context.radar.host}${context.radar.path}/256/{z}/{x}/{y}/2/1_1.png`],
+        tileSize: 256,
+        // Offre gratuite limitée au zoom 7 : MapLibre agrandit au-delà.
+        maxzoom: 7,
+        attribution:
+          'Radar : <a href="https://www.rainviewer.com" target="_blank" rel="noopener">RainViewer</a>',
+      };
+  }
+}
+
+/** Couche raster d'un calque (identifiant et source « overlay-<id> »). */
+export function overlayLayer(id: OverlayId) {
+  return {
+    id: `overlay-${id}`,
+    type: 'raster',
+    source: `overlay-${id}`,
+    paint: { 'raster-opacity': id === 'fireDanger' || id === 'radar' ? 0.6 : 0.9 },
+  } as const satisfies LayerSpecification;
+}
+
+/** Image radar la plus récente (null si le service ne répond pas comme prévu). */
+export async function fetchRadarFrame(fetcher: typeof fetch = fetch): Promise<RadarFrame | null> {
+  try {
+    const res = await fetcher('https://api.rainviewer.com/public/weather-maps.json');
+    if (!res.ok) return null;
+    const body = (await res.json()) as { host?: unknown; radar?: { past?: { path?: unknown }[] } };
+    const last = body.radar?.past?.at(-1)?.path;
+    if (typeof body.host !== 'string' || typeof last !== 'string') return null;
+    // L'hôte vient de la réponse : seulement un hôte HTTPS de RainViewer, et un chemin simple.
+    const host = new URL(body.host);
+    const trusted =
+      host.protocol === 'https:' &&
+      (host.hostname === 'rainviewer.com' || host.hostname.endsWith('.rainviewer.com'));
+    if (!trusted || !/^\/[\w/-]+$/.test(last)) return null;
+    return { host: host.origin, path: last };
+  } catch {
+    return null;
+  }
 }
 
 /** Transformation de style à passer à la carte (création et chaque `setStyle`). */

@@ -13,6 +13,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     highlighted: null,
     onAddGroup: vi.fn(),
     onImport: vi.fn(),
+    onExport: vi.fn(),
     onEdit: vi.fn(),
     onContextMenu: vi.fn(),
     onDrop: vi.fn(),
@@ -76,20 +77,26 @@ describe('IdeasPanel', () => {
     expect(props.onAddGroup).toHaveBeenCalled();
   });
 
-  it('bouton icône « Importer depuis Google My Maps » à côté du nouveau dossier', async () => {
+  it('bouton « Google My Maps » à côté du nouveau dossier : menu importer ou exporter', async () => {
     const props = setup();
-    const button = screen.getByRole('button', { name: 'Importer depuis Google My Maps' });
-    expect(button.textContent?.trim()).toBe('');
+    const button = screen.getByRole('button', { name: 'Google My Maps' });
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
     expect(button.nextElementSibling).toBe(
       screen.getByRole('button', { name: 'Nouveau dossier d’idées' }),
     );
     await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Importer/ }));
     expect(props.onImport).toHaveBeenCalled();
+    await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Exporter/ }));
+    expect(props.onExport).toHaveBeenCalled();
   });
 
-  it('en lecture seule, ni nouveau dossier ni import', () => {
+  it('en lecture seule : ni nouveau dossier ni import, l’export reste possible', async () => {
     setup({ canEdit: false });
     expect(screen.queryByRole('button', { name: 'Nouveau dossier d’idées' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Importer depuis Google My Maps' })).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: 'Google My Maps' }));
+    expect(screen.queryByRole('menuitem', { name: /Importer/ })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: /Exporter/ })).toBeTruthy();
   });
 });

@@ -27,6 +27,7 @@ export interface StepRow {
   duration_manual: number;
   icon: StepType | null;
   color: number | null;
+  photo_id: string | null;
 }
 
 interface StayRow {
@@ -73,6 +74,7 @@ export function toStep(r: StepRow): Step {
     durationManual: r.duration_manual === 1,
     icon: r.icon,
     color: r.color,
+    photo: r.photo_id,
   };
 }
 
@@ -94,7 +96,7 @@ function toStay(r: StayRow): Stay {
 
 const STEP_COLUMNS = `id, day_id, parent_id, position, kind, type, name, lat, lng, address, exit_lat,
   exit_lng, duration_min, fixed_start, timezone, opening_hours, osm_ref, booking_ref, booking_url, notes,
-  gpx_stats, gpx_track, use_elevation, duration_manual, icon, color`;
+  gpx_stats, gpx_track, use_elevation, duration_manual, icon, color, photo_id`;
 
 export async function getSteps(db: D1Database, tripId: string): Promise<Step[]> {
   const { results } = await db

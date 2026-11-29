@@ -15,6 +15,8 @@
 
   const ICONS = { edit: Pencil, shape: Pentagon, trash: Trash2, plus: Plus };
   const TypeIcon = $derived(content.icon ? STEP_ICONS[content.icon] : null);
+  /** Météo du lieu, demandée une fois à l'ouverture (rien si le service ne répond pas). */
+  const weather = $derived(content.weather?.());
 </script>
 
 <!-- Popup de la carte, comme la maquette de référence : catégorie, nom (avec l'icône du type pour
@@ -24,6 +26,9 @@
   data-testid={`${content.kind}-popup`}
   style={`--pc: var(${content.color})`}
 >
+  {#if content.photo}
+    <img class="photo" src={content.photo} alt={content.title} loading="lazy" />
+  {/if}
   <div class="cat">{content.category}</div>
   <h4>
     {#if TypeIcon}
@@ -35,6 +40,20 @@
   {/if}
   {#if content.notes}
     <p class="notes">{content.notes}</p>
+  {/if}
+  {#if weather}
+    {#await weather then w}
+      {#if w}
+        <p class="weather">
+          {w.label} · {w.tMin}° / {w.tMax}°{w.rainChance !== null
+            ? ` · pluie ${w.rainChance} %`
+            : ''}
+        </p>
+        {#if w.aqiLabel}<p class="weather">Air : {w.aqiLabel} ({w.aqi})</p>{/if}
+      {/if}
+    {:catch}
+      <!-- Service indisponible : rien. -->
+    {/await}
   {/if}
   {#if content.source}
     <p class="source">{content.source}</p>
@@ -70,6 +89,22 @@
     min-width: 200px;
     max-width: 260px;
     line-height: 1.35;
+  }
+
+  .photo {
+    display: block;
+    width: 100%;
+    height: 120px;
+    margin-bottom: var(--space-2);
+    border-radius: var(--radius-sm);
+    object-fit: cover;
+    background: var(--surface-2);
+  }
+
+  .weather {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--muted);
   }
 
   .cat {

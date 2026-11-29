@@ -91,6 +91,34 @@ describe('ImportMyMapsDialog', () => {
     expect(props.onImport.mock.calls[1]![0].newGroup).toBeUndefined();
   });
 
+  it('import dans un jour : sous-titre et choix du jour, dayId envoyé', async () => {
+    const props = setup({
+      day: { id: 'd2', label: 'samedi 11 juillet' },
+      groups: [{ id: 'g9', name: 'Matin' }],
+    });
+    expect(screen.getByText(/ajoutés à la fin de samedi 11 juillet/)).toBeTruthy();
+    await chooseFile('calque.csv', CSV);
+    await screen.findByText(/2 lieux trouvés/);
+    const destination = screen.getByLabelText('Importer dans') as HTMLSelectElement;
+    expect([...destination.options].map((o) => o.textContent?.trim())).toEqual([
+      'Un nouveau dossier',
+      'Le jour, sans dossier',
+      'Dossier « Matin »',
+    ]);
+    await fireEvent.change(destination, { target: { value: 'root' } });
+    await fireEvent.click(importButton());
+    await waitFor(() => expect(props.onImport).toHaveBeenCalledTimes(1));
+    expect(props.onImport.mock.calls[0]![0]).toMatchObject({ dayId: 'd2', parentId: null });
+
+    await fireEvent.change(destination, { target: { value: 'new' } });
+    await fireEvent.click(importButton());
+    await waitFor(() => expect(props.onImport).toHaveBeenCalledTimes(2));
+    expect(props.onImport.mock.calls[1]![0]).toMatchObject({
+      dayId: 'd2',
+      newGroup: { name: 'calque' },
+    });
+  });
+
   it('nouveau dossier sans nom : message, rien n’est importé', async () => {
     const props = setup();
     await chooseFile('calque.csv', CSV);

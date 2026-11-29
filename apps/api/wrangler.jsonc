@@ -19,7 +19,7 @@
       "migrations_dir": "migrations",
     },
   ],
-  // R2 (binding FILES, bucket mytrips-files) sera ajouté au lot 6 (GPX) : R2 n'est pas encore activé sur le compte.
+  // Pas de R2 (carte bancaire exigée) : photos des lieux dans D1 (table step_photos).
   "observability": { "enabled": true },
   // URL Preview désactivées : une seule URL publique (workers.dev), qui partage la base D1 de
   // production. Sans cette ligne, chaque `wrangler deploy` les réactive.

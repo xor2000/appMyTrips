@@ -216,4 +216,10 @@ describe('IdeasImport', () => {
     expect(IdeasImport.safeParse({ places: many }).success).toBe(false);
     expect(IdeasImport.safeParse({ places: [{ ...place, lat: 95 }] }).success).toBe(false);
   });
+
+  it('cible un jour (dayId), les idées par défaut', () => {
+    expect(IdeasImport.parse({ places: [place] }).dayId).toBeNull();
+    expect(IdeasImport.parse({ dayId: id, places: [place] }).dayId).toBe(id);
+    expect(IdeasImport.safeParse({ dayId: 'pas-un-uuid', places: [place] }).success).toBe(false);
+  });
 });
