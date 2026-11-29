@@ -1,12 +1,14 @@
 /**
  * Réduction d'une photo dans le navigateur avant l'envoi : le Worker gratuit n'a que 10 ms de CPU
- * par requête, il ne fait que ranger l'image (R2).
+ * par requête, il ne fait que ranger l'image (D1, 1 Mo au plus).
  */
 
 /** Plus grand côté d'une photo envoyée, en pixels. */
-export const PHOTO_MAX_SIDE = 1600;
+export const PHOTO_MAX_SIDE = 1280;
 /** Qualité de compression (WebP, sinon JPEG). */
-const QUALITY = 0.82;
+const QUALITY = 0.8;
+/** Taille acceptée par l'API (photos rangées dans D1). */
+export const PHOTO_MAX_BYTES = 1024 * 1024;
 /** Fichier choisi au-delà duquel la lecture est refusée (photo d'appareil très lourde). */
 export const PHOTO_INPUT_MAX_BYTES = 40 * 1024 * 1024;
 
@@ -24,7 +26,7 @@ function toBlob(canvas: HTMLCanvasElement, type: string): Promise<Blob | null> {
 }
 
 /**
- * Photo réduite à 1600 px au plus, en WebP (JPEG si le navigateur ne sait pas l'encoder, ex.
+ * Photo réduite à 1280 px au plus, en WebP (JPEG si le navigateur ne sait pas l'encoder, ex.
  * anciens Safari). L'orientation EXIF est appliquée par `createImageBitmap`.
  */
 export async function resizePhoto(file: File): Promise<Blob> {
@@ -45,8 +47,9 @@ export async function resizePhoto(file: File): Promise<Blob> {
   context.drawImage(bitmap, 0, 0, width, height);
   bitmap.close();
   const webp = await toBlob(canvas, 'image/webp');
-  if (webp?.type === 'image/webp') return webp;
-  const jpeg = await toBlob(canvas, 'image/jpeg');
-  if (!jpeg) throw new Error('Réduction de l’image impossible.');
-  return jpeg;
+  const blob = webp?.type === 'image/webp' ? webp : await toBlob(canvas, 'image/jpeg');
+  if (!blob) throw new Error('Réduction de l’image impossible.');
+  if (blob.size > PHOTO_MAX_BYTES)
+    throw new Error('Photo trop lourde, même réduite (1 Mo au plus).');
+  return blob;
 }

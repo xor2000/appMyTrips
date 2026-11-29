@@ -2,15 +2,25 @@ import type { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { getStep } from '../db/steps';
 import { getSnapshot } from '../db/trips';
-import { access, requireVersion, versionConflict, writeWithVersion, type TripsEnv } from './shared';
+import {
+  access,
+  now,
+  requireVersion,
+  versionConflict,
+  writeWithVersion,
+  type TripsEnv,
+} from './shared';
 
 /**
- * Photo d'un lieu, rangée dans R2. Le navigateur la réduit avant l'envoi (WebP ~1600 px) : le
- * Worker ne fait que vérifier le type et la signature du fichier, puis le range et le sert.
+ * Photo d'un lieu, rangée dans D1 (table `step_photos`, à part de `steps` : l'instantané du
+ * voyage ne charge jamais les images). Le navigateur la réduit avant l'envoi (1280 px, WebP) :
+ * le Worker ne fait que vérifier le type et la signature du fichier, puis l'enregistre et la sert.
+ * R2 a été écarté : il exige une carte bancaire, même pour son offre gratuite.
  */
 
-/** Taille maximale reçue (une photo réduite pèse quelques centaines de Ko). */
-export const PHOTO_MAX_BYTES = 3 * 1024 * 1024;
+/** Taille maximale reçue : D1 refuse une valeur liée de plus de 2 Mo ; une photo réduite pèse
+ * quelques centaines de Ko. */
+export const PHOTO_MAX_BYTES = 1024 * 1024;
 
 /** Types acceptés et leur signature (premiers octets du fichier). */
 const SIGNATURES: Record<string, (b: Uint8Array) => boolean> = {
@@ -22,37 +32,6 @@ const SIGNATURES: Record<string, (b: Uint8Array) => boolean> = {
   'image/png': (b) =>
     b.length >= 8 && [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v),
 };
-
-export const photoKey = (tripId: string, stepId: string, photoId: string) =>
-  `trips/${tripId}/steps/${stepId}/${photoId}`;
-
-/**
- * Efface des images après une écriture déjà enregistrée : un échec de R2 ne doit pas faire
- * répondre 500 (le client réessaierait et prendrait un faux conflit). L'objet reste orphelin,
- * sans être servi (l'identifiant n'est plus en base).
- */
-export async function deleteQuietly(bucket: R2Bucket, keys: string[]): Promise<void> {
-  if (keys.length === 0) return;
-  try {
-    await bucket.delete(keys);
-  } catch {
-    // Orphelin sans conséquence (voir ci-dessus).
-  }
-}
-
-/** Supprime toutes les images sous un préfixe (étape ou voyage), page par page. */
-export async function deletePhotos(bucket: R2Bucket, prefix: string): Promise<void> {
-  try {
-    let cursor: string | undefined;
-    do {
-      const page = await bucket.list({ prefix, cursor });
-      if (page.objects.length > 0) await bucket.delete(page.objects.map((o) => o.key));
-      cursor = page.truncated ? page.cursor : undefined;
-    } while (cursor);
-  } catch {
-    // Après la suppression en base : des images orphelines ne sont plus servies.
-  }
-}
 
 export function registerPhotoRoutes(trips: Hono<TripsEnv>) {
   trips.put(
@@ -69,29 +48,26 @@ export function registerPhotoRoutes(trips: Hono<TripsEnv>) {
       if (expected instanceof Response) return expected;
       const step = await getStep(db, id, c.req.param('stepId'));
       if (!step || step.kind !== 'step') return c.json({ error: 'not_found' }, 404);
-      const bytes = new Uint8Array(await c.req.arrayBuffer());
-      if (bytes.length === 0 || !matches(bytes)) return c.json({ error: 'invalid_image' }, 400);
+      const bytes = await c.req.arrayBuffer();
+      if (bytes.byteLength === 0 || !matches(new Uint8Array(bytes))) {
+        return c.json({ error: 'invalid_image' }, 400);
+      }
 
+      // Image et identifiant dans la même transaction que la version : jamais d'image orpheline.
       const photoId = crypto.randomUUID();
-      const key = photoKey(id, step.id, photoId);
-      await c.env.PHOTOS.put(key, bytes, { httpMetadata: { contentType: type } });
-      let ok: boolean;
-      try {
-        ok = await writeWithVersion(db, id, expected, null, (guard, g) => [
-          db
-            .prepare(`UPDATE steps SET photo_id = ? WHERE id = ? AND ${guard}`)
-            .bind(photoId, step.id, ...g),
-        ]);
-      } catch (e) {
-        await deleteQuietly(c.env.PHOTOS, [key]);
-        throw e;
-      }
-      if (!ok) {
-        // Écriture refusée : l'image envoyée ne doit pas rester orpheline.
-        await deleteQuietly(c.env.PHOTOS, [key]);
-        return versionConflict(c, id);
-      }
-      if (step.photo) await deleteQuietly(c.env.PHOTOS, [photoKey(id, step.id, step.photo)]);
+      const ok = await writeWithVersion(db, id, expected, null, (guard, g) => [
+        db.prepare(`DELETE FROM step_photos WHERE step_id = ? AND ${guard}`).bind(step.id, ...g),
+        db
+          .prepare(
+            `INSERT INTO step_photos (step_id, trip_id, photo_id, content_type, data, created_at)
+             SELECT ?, ?, ?, ?, ?, ? WHERE ${guard}`,
+          )
+          .bind(step.id, id, photoId, type, bytes, now(), ...g),
+        db
+          .prepare(`UPDATE steps SET photo_id = ? WHERE id = ? AND ${guard}`)
+          .bind(photoId, step.id, ...g),
+      ]);
+      if (!ok) return versionConflict(c, id);
       return c.json(await getSnapshot(db, id, c.get('role')));
     },
   );
@@ -104,23 +80,24 @@ export function registerPhotoRoutes(trips: Hono<TripsEnv>) {
     const step = await getStep(db, id, c.req.param('stepId'));
     if (!step?.photo) return c.json({ error: 'not_found' }, 404);
     const ok = await writeWithVersion(db, id, expected, null, (guard, g) => [
+      db.prepare(`DELETE FROM step_photos WHERE step_id = ? AND ${guard}`).bind(step.id, ...g),
       db.prepare(`UPDATE steps SET photo_id = NULL WHERE id = ? AND ${guard}`).bind(step.id, ...g),
     ]);
     if (!ok) return versionConflict(c, id);
-    await deleteQuietly(c.env.PHOTOS, [photoKey(id, step.id, step.photo)]);
     return c.json(await getSnapshot(db, id, c.get('role')));
   });
 
   /** Image actuelle du lieu ; l'identifiant change à chaque envoi, d'où un cache immuable. */
   trips.get('/:id/steps/:stepId/photo/:photoId', access('read'), async (c) => {
-    const id = c.req.param('id');
-    const step = await getStep(c.env.DB, id, c.req.param('stepId'));
-    const photoId = c.req.param('photoId');
-    if (!step?.photo || step.photo !== photoId) return c.json({ error: 'not_found' }, 404);
-    const object = await c.env.PHOTOS.get(photoKey(id, step.id, photoId));
-    if (!object) return c.json({ error: 'not_found' }, 404);
-    return c.body(object.body, 200, {
-      'content-type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+    const row = await c.env.DB.prepare(
+      'SELECT content_type, data FROM step_photos WHERE step_id = ? AND trip_id = ? AND photo_id = ?',
+    )
+      .bind(c.req.param('stepId'), c.req.param('id'), c.req.param('photoId'))
+      .first<{ content_type: string; data: ArrayBuffer | number[] }>();
+    if (!row) return c.json({ error: 'not_found' }, 404);
+    const body = row.data instanceof ArrayBuffer ? row.data : new Uint8Array(row.data).buffer;
+    return c.body(body, 200, {
+      'content-type': row.content_type,
       'cache-control': 'private, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
       // Ouverte seule dans un onglet, l'image ne peut rien exécuter.

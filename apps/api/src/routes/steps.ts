@@ -17,7 +17,6 @@ import { pruneStaleLegs } from '../db/legs';
 import { getStep, getSteps } from '../db/steps';
 import { dayBelongsToTrip, lastPosition, parentIsValid, planStepUpdate, timezoneAt } from './plans';
 import { getSnapshot, getTrip } from '../db/trips';
-import { deleteQuietly, photoKey } from './photos';
 import {
   access,
   now,
@@ -254,14 +253,16 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
           .prepare(`UPDATE steps SET parent_id = NULL, position = ? WHERE id = ? AND ${guard}`)
           .bind(k.position, k.id, ...g),
       ),
+      // Photos de l'étape et, avec « delete », de celles du dossier (les étapes gardées les gardent).
+      db
+        .prepare(
+          `DELETE FROM step_photos WHERE (step_id = ?${mode === 'delete' ? ' OR step_id IN (SELECT id FROM steps WHERE parent_id = ?)' : ''}) AND ${guard}`,
+        )
+        .bind(step.id, ...(mode === 'delete' ? [step.id] : []), ...g),
       db.prepare(`DELETE FROM steps WHERE parent_id = ? AND ${guard}`).bind(step.id, ...g),
       db.prepare(`DELETE FROM steps WHERE id = ? AND ${guard}`).bind(step.id, ...g),
     ]);
     if (!ok) return versionConflict(c, id);
-    // Photos de l'étape et des étapes supprimées avec le dossier (R2).
-    const removed = [step, ...(mode === 'delete' ? children : [])];
-    const keys = removed.flatMap((s) => (s.photo ? [photoKey(id, s.id, s.photo)] : []));
-    await deleteQuietly(c.env.PHOTOS, keys);
     return snapshot(c);
   });
 

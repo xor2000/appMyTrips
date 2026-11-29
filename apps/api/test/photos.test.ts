@@ -21,6 +21,16 @@ async function tripWithStep() {
   return { tripId: t.trip.id as string, step: snap.steps[0], version: snap.trip.version as number };
 }
 
+/** Photos rangées dans D1 pour un voyage (table `step_photos`). */
+async function storedPhotos(tripId: string) {
+  const { results } = await env.DB.prepare(
+    'SELECT step_id, photo_id FROM step_photos WHERE trip_id = ?',
+  )
+    .bind(tripId)
+    .all<{ step_id: string; photo_id: string }>();
+  return results;
+}
+
 const photoPath = (tripId: string, stepId: string) => `/api/trips/${tripId}/steps/${stepId}/photo`;
 
 function upload(
@@ -37,7 +47,7 @@ function upload(
   });
 }
 
-describe('photo d’un lieu (R2)', () => {
+describe('photo d’un lieu (D1)', () => {
   it('envoi : l’étape reçoit un identifiant de photo, l’image est servie aux membres', async () => {
     const { tripId, step, version } = await tripWithStep();
     expect(step.photo).toBeNull();
@@ -57,13 +67,13 @@ describe('photo d’un lieu (R2)', () => {
     expect((await callRaw(BOB, 'GET', `${photoPath(tripId, step.id)}/${photo}`)).status).toBe(200);
   });
 
-  it('remplacement : nouvel identifiant, l’ancienne image est supprimée de R2', async () => {
+  it('remplacement : nouvel identifiant, une seule image gardée en base', async () => {
     const { tripId, step, version } = await tripWithStep();
     const first = (await upload(tripId, step.id, version, WEBP)).body.steps[0].photo;
     const res = await upload(tripId, step.id, version + 1, JPEG, 'image/jpeg');
     const second = res.body.steps[0].photo;
     expect(second).not.toBe(first);
-    expect(await env.PHOTOS.head(`trips/${tripId}/steps/${step.id}/${first}`)).toBeNull();
+    expect(await storedPhotos(tripId)).toEqual([{ step_id: step.id, photo_id: second }]);
     const img = await callRaw(ALICE, 'GET', `${photoPath(tripId, step.id)}/${second}`);
     expect(img.headers.get('content-type')).toBe('image/jpeg');
     // L'ancien identifiant ne sert plus rien.
@@ -80,14 +90,15 @@ describe('photo d’un lieu (R2)', () => {
     });
     expect(res.status).toBe(200);
     expect(res.body.steps[0].photo).toBeNull();
-    expect(await env.PHOTOS.head(`trips/${tripId}/steps/${step.id}/${photo}`)).toBeNull();
+    expect(photo).toBeTruthy();
+    expect(await storedPhotos(tripId)).toEqual([]);
   });
 
   it('refuse : type non image, signature qui ne correspond pas, fichier trop gros', async () => {
     const { tripId, step, version } = await tripWithStep();
     expect((await upload(tripId, step.id, version, WEBP, 'text/plain')).status).toBe(415);
     expect((await upload(tripId, step.id, version, JPEG, 'image/webp')).status).toBe(400);
-    const big = new Uint8Array(3 * 1024 * 1024 + 1);
+    const big = new Uint8Array(1024 * 1024 + 1);
     big.set(WEBP);
     expect((await upload(tripId, step.id, version, big)).status).toBe(413);
     const snap = await call(ALICE, 'GET', `/api/trips/${tripId}`);
@@ -103,8 +114,7 @@ describe('photo d’un lieu (R2)', () => {
     });
     expect(noVersion.status).toBe(428);
     expect((await upload(tripId, step.id, version + 5, WEBP)).status).toBe(409);
-    const left = await env.PHOTOS.list({ prefix: `trips/${tripId}/` });
-    expect(left.objects).toHaveLength(0);
+    expect(await storedPhotos(tripId)).toEqual([]);
     // Un voyage d'un autre : 404, même avec un identifiant d'étape valide.
     const other = await createTrip(BOB);
     expect((await upload(other.trip.id, step.id, 1, WEBP)).status).toBe(404);
@@ -116,6 +126,39 @@ describe('photo d’un lieu (R2)', () => {
     expect((await upload(t.trip.id, snap.steps[0].id, 2, WEBP)).status).toBe(404);
   });
 
+  it('le voyage chargé ne contient pas les images (seulement leur identifiant)', async () => {
+    const { tripId, step, version } = await tripWithStep();
+    await upload(tripId, step.id, version, WEBP);
+    const snap = await call(ALICE, 'GET', `/api/trips/${tripId}`);
+    expect(Object.keys(snap.body.steps[0])).not.toContain('data');
+    expect(JSON.stringify(snap.body).length).toBeLessThan(20_000);
+  });
+
+  it('dossier supprimé avec ses étapes : leurs images partent ; gardées, elles restent', async () => {
+    const t = await createTrip();
+    let snap = await addStep(t.trip.id, 1, { dayId: t.days[0].id, kind: 'group', name: 'G' });
+    const group = snap.steps[0];
+    snap = await addStep(t.trip.id, 2, {
+      dayId: t.days[0].id,
+      parentId: group.id,
+      type: 'museum',
+      name: 'Dedans',
+      lat: 48,
+      lng: 2,
+    });
+    const child = snap.steps.find((s: { name: string }) => s.name === 'Dedans');
+    await upload(t.trip.id, child.id, 3, WEBP);
+    const del = await call(
+      ALICE,
+      'DELETE',
+      `/api/trips/${t.trip.id}/steps/${group.id}?children=delete`,
+      undefined,
+      { 'if-match': '4' },
+    );
+    expect(del.status).toBe(200);
+    expect(await storedPhotos(t.trip.id)).toEqual([]);
+  });
+
   it('suppression de l’étape ou du voyage : les images partent aussi', async () => {
     const { tripId, step, version } = await tripWithStep();
     await upload(tripId, step.id, version, WEBP);
@@ -123,11 +166,11 @@ describe('photo d’un lieu (R2)', () => {
       'if-match': String(version + 1),
     });
     expect(del.status).toBe(200);
-    expect((await env.PHOTOS.list({ prefix: `trips/${tripId}/` })).objects).toHaveLength(0);
+    expect(await storedPhotos(tripId)).toEqual([]);
 
     const again = await tripWithStep();
     await upload(again.tripId, again.step.id, again.version, WEBP);
     expect((await call(ALICE, 'DELETE', `/api/trips/${again.tripId}`)).status).toBe(204);
-    expect((await env.PHOTOS.list({ prefix: `trips/${again.tripId}/` })).objects).toHaveLength(0);
+    expect(await storedPhotos(again.tripId)).toEqual([]);
   });
 });
