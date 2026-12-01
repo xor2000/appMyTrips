@@ -36,11 +36,16 @@ function setup(overrides: Record<string, unknown> = {}) {
     onSelect: vi.fn(),
     onContextMenu: vi.fn(),
     onBack: vi.fn(),
-    loadWiki: vi.fn().mockResolvedValue({
-      title: 'Musée du Louvre',
-      extract: 'Le plus grand musée d’art du monde.',
-      thumbnail: 'https://upload.wikimedia.org/louvre.jpg',
-      url: 'https://fr.wikipedia.org/wiki/Louvre',
+    loadAbout: vi.fn().mockResolvedValue({
+      wikidata: 'Q19675',
+      summary: {
+        title: 'Musée du Louvre',
+        extract: 'Le plus grand musée d’art du monde.',
+        thumbnail: 'https://upload.wikimedia.org/louvre.jpg',
+        url: 'https://fr.wikipedia.org/wiki/Louvre',
+      },
+      facts: null,
+      nearby: [],
     }),
     ...overrides,
   };
@@ -124,9 +129,18 @@ describe('ExplorePanel', () => {
 
   it('affiche le détail d’un lieu sélectionné, avec son résumé Wikipédia chargé à la demande', async () => {
     const props = setup({ selectedId: 'osm:N1000' });
-    expect(props.loadWiki).toHaveBeenCalledWith('Q19675');
+    expect(props.loadAbout).toHaveBeenCalledWith({ ref: 'Q19675' });
     expect(await screen.findByText('Le plus grand musée d’art du monde.')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Musée du Louvre' })).toBeTruthy();
+  });
+
+  it('lieu sans article lié : informations cherchées par son nom et sa position', async () => {
+    const props = setup({ selectedId: POIS[2]!.id });
+    expect(props.loadAbout).toHaveBeenCalledWith({
+      name: POIS[2]!.name,
+      lat: POIS[2]!.lat,
+      lng: POIS[2]!.lng,
+    });
   });
 
   it('sélectionne un lieu au clic, et revient au jour', async () => {
@@ -179,5 +193,53 @@ describe('ExplorePanel', () => {
       .getAllByRole('listitem')
       .map((li) => li.querySelector('.name')?.textContent);
     expect(names[0]).toBe('Café Kitsuné');
+  });
+
+  describe('incontournables', () => {
+    const area = { city: 'Lyon', region: 'Auvergne-Rhône-Alpes', country: 'France' };
+    const topProps = (scope: 'city' | 'region' | 'country' | null) => ({
+      top: { scope, area: scope ? area : null },
+      onTopScope: vi.fn(),
+    });
+
+    it('pastille en tête des catégories : l’active (portée Ville)', async () => {
+      const t = topProps(null);
+      setup(t);
+      const chips = within(screen.getByRole('group', { name: 'Catégories' }));
+      const top = chips.getAllByRole('button')[0]!;
+      expect(top.textContent).toContain('Incontournables');
+      expect(top.getAttribute('aria-pressed')).toBe('false');
+      await fireEvent.click(top);
+      expect(t.onTopScope).toHaveBeenCalledWith('city');
+    });
+
+    it('actif : portée Ville / Région / Pays nommée, liste numérotée, autres pastilles éteintes', async () => {
+      const t = topProps('city');
+      setup({ ...t, categories: ['museum'] });
+      const chips = within(screen.getByRole('group', { name: 'Catégories' }));
+      expect(
+        chips.getByRole('button', { name: /Incontournables/ }).getAttribute('aria-pressed'),
+      ).toBe('true');
+      expect(chips.getByRole('button', { name: /Musées/ }).getAttribute('aria-pressed')).toBe(
+        'false',
+      );
+      const scope = within(screen.getByRole('radiogroup', { name: 'Portée' }));
+      expect((scope.getByRole('radio', { name: /Ville/ }) as HTMLInputElement).checked).toBe(true);
+      expect(scope.getByText('Lyon')).toBeTruthy();
+      expect(scope.getByText('France')).toBeTruthy();
+      await fireEvent.click(scope.getByText('Pays'));
+      expect(t.onTopScope).toHaveBeenCalledWith('country');
+      expect(screen.getByRole('list', { name: 'Incontournables' })).toBeTruthy();
+      expect(screen.queryByRole('group', { name: 'Lieux trouvés' })).toBeNull();
+      const guide = screen.getByRole('link', { name: 'Guide Wikivoyage de Lyon' });
+      expect(guide.getAttribute('href')).toContain('fr.wikivoyage.org');
+      await fireEvent.click(chips.getByRole('button', { name: /Incontournables/ }));
+      expect(t.onTopScope).toHaveBeenCalledWith(null);
+    });
+
+    it('actif : pas d’invitation à zoomer (la portée ne dépend pas du zoom)', () => {
+      setup({ ...topProps('region'), zoomTooLow: true });
+      expect(screen.queryByText('Zoomez pour explorer')).toBeNull();
+    });
   });
 });

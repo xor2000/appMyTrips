@@ -28,6 +28,8 @@
     type Step,
     type StepPatch,
     type StayItem,
+    type TopResult,
+    type TopScope,
     type TripSnapshot,
     type Zone,
     toKml,
@@ -56,7 +58,8 @@
     deleteStep,
     explorePois,
     getTrip,
-    poiWiki,
+    placeAbout,
+    topPlaces,
     putMember,
     reversePlace,
     searchPlaces,
@@ -84,6 +87,7 @@
     type PopupTarget,
   } from '#lib/map/popups.ts';
   import { poiStepInput, sameView } from '#lib/poi/explore.ts';
+  import { topPlaceToPoi } from '#lib/poi/top.ts';
   import {
     dayHikeLines,
     dayLegLines,
@@ -239,6 +243,17 @@
   let selectedPoi = $state<string | null>(null);
   let hoveredPoi = $state<string | null>(null);
   let poiRequest = 0;
+  /** Incontournables : portée choisie (null : inactifs), résultat et centre de la recherche. */
+  let topScope = $state<TopScope | null>(null);
+  let topResult = $state.raw<TopResult | null>(null);
+  let topStatus = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  let topError = $state<string | null>(null);
+  let topView = $state<MapView | null>(null);
+  let topRequest = 0;
+  /** Lieux du panneau et de la carte : incontournables (déjà classés) ou lieux découverts. */
+  const shownPois = $derived(
+    topScope ? (topResult?.places ?? []).map((p, i) => topPlaceToPoi(p, i)) : pois,
+  );
   /** Lieux dessinés par le fond « Plan OSM France » : toutes les catégories de la découverte. */
   const findBasemapPois = createBasemapPoiFinder((area, zoom) =>
     explorePois({ bbox: area, zoom }, POI_CATEGORIES),
@@ -344,6 +359,13 @@
   /** Modèle de chaque jour, partagé par les deux affichages (voir lib/trips/dayViews.ts). */
   const dayViews = $derived(buildDayViews({ days, steps, stays, legs }, schedules));
   const dayView = $derived(dayViews.find((v) => v.day.id === selectedDay) ?? null);
+  /** Visite planifiée de l'étape modifiée (date et horaires) : vérification des horaires d'ouverture. */
+  const editingVisit = $derived.by(() => {
+    const step = editingStepId ? steps.find((s) => s.id === editingStepId) : null;
+    const view = step?.dayId ? dayViews.find((v) => v.day.id === step.dayId) : null;
+    const time = step && view?.times.get(step.id);
+    return view && time ? { date: view.day.date, start: time.start, end: time.end } : null;
+  });
   const labels = $derived(dayView?.labels ?? new Map<string, string>());
   const times = $derived(dayView?.times ?? new Map<string, ScheduledItem>());
   /** Paires de trajets de tous les jours : la tuile d'un trajet se trouve par son départ. */
@@ -380,13 +402,22 @@
       nextDay: next ? { dayId: next.id, label: `J${index + 2}` } : null,
     });
   });
+  /** Références des lieux déjà dans le voyage : OSM (découverte) et Wikidata (incontournables). */
   const addedRefs = $derived(
-    new Set(steps.map((s) => s.osmRef).filter((r): r is string => r !== null)),
+    new Set(steps.flatMap((s) => [s.osmRef, s.wikidata ?? null]).filter((r) => r !== null)),
   );
+  /** Étape du voyage correspondant à un lieu de la découverte ou à un incontournable. */
+  const stepOfPoi = (poi: Pick<Poi, 'osmRef' | 'wikidata'>) =>
+    poi.osmRef
+      ? steps.find((x) => x.osmRef === poi.osmRef)
+      : poi.wikidata
+        ? steps.find((x) => x.wikidata === poi.wikidata)
+        : undefined;
   const zoomTooLow = $derived(mapView !== null && mapView.zoom < POI_MIN_ZOOM);
   const poiStale = $derived(
     mapView !== null && searchedView !== null && !sameView(mapView, searchedView),
   );
+  const topStale = $derived(mapView !== null && topView !== null && !sameView(mapView, topView));
 
   async function load() {
     try {
@@ -980,7 +1011,7 @@
       });
     }
     const poi = target.poi;
-    const step = poi.osmRef ? steps.find((x) => x.osmRef === poi.osmRef) : undefined;
+    const step = stepOfPoi(poi);
     return poiPopupContent(poi, step !== undefined, dayLabel, canEdit, {
       addToDay: () => addPoi(poi, selectedDay),
       addToIdeas: () => addPoi(poi, null),
@@ -1108,11 +1139,17 @@
    * (même règle que sa popup).
    */
   function openPlaceMenu(
-    place: { name: string; lat: number; lng: number; osmRef: string | null },
+    place: {
+      name: string;
+      lat: number;
+      lng: number;
+      osmRef: string | null;
+      wikidata?: string | null;
+    },
     point: MenuPoint,
     addTo: (dayId: string | null) => void,
   ) {
-    const step = place.osmRef ? steps.find((s) => s.osmRef === place.osmRef) : undefined;
+    const step = stepOfPoi({ osmRef: place.osmRef, wikidata: place.wikidata ?? null });
     const entries = placeMenuEntries(place, days, canEdit, step !== undefined, {
       addTo,
       remove: () => step && askDelete(step),
@@ -1203,7 +1240,46 @@
     poiStatus = 'idle';
   }
 
+  /** Incontournables autour du centre de la carte (jamais automatique au déplacement). */
+  async function searchTop() {
+    const view = mapView;
+    const scope = topScope;
+    if (!view || !scope) return;
+    const request = ++topRequest;
+    topStatus = 'loading';
+    topError = null;
+    try {
+      const found = await topPlaces(bboxCenter(view.bbox), scope);
+      if (request !== topRequest) return;
+      topResult = found;
+      topView = view;
+      topStatus = 'ready';
+    } catch (e) {
+      if (request !== topRequest) return;
+      topStatus = 'error';
+      topError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  /** Pastille « Incontournables » et choix de la portée ; null : retour aux catégories. */
+  function setTopScope(scope: TopScope | null) {
+    topScope = scope;
+    selectedPoi = null;
+    if (scope) {
+      void searchTop();
+      return;
+    }
+    topRequest++;
+    topResult = null;
+    topStatus = 'idle';
+  }
+
   function toggleCategory(category: PoiCategory) {
+    // Une catégorie choisie quitte les incontournables.
+    if (topScope) {
+      setTopScope(null);
+      if (poiCategories.includes(category)) return;
+    }
     poiCategories = poiCategories.includes(category)
       ? poiCategories.filter((c) => c !== category)
       : [...poiCategories, category];
@@ -1218,6 +1294,7 @@
 
   /** « Tous » de l'explorateur : toutes les catégories en une seule recherche, ou aucune. */
   function setCategories(list: PoiCategory[]) {
+    if (topScope) setTopScope(null);
     poiCategories = list;
     if (list.length === 0) {
       clearPois();
@@ -1502,20 +1579,22 @@
         {:else}
           <ExplorePanel
             categories={poiCategories}
-            {pois}
-            status={poiStatus}
-            error={poiError}
+            pois={shownPois}
+            status={topScope ? topStatus : poiStatus}
+            error={topScope ? topError : poiError}
             {zoomTooLow}
-            stale={poiStale}
+            stale={topScope ? topStale : poiStale}
             {addedRefs}
             selectedId={selectedPoi}
             onToggleCategory={toggleCategory}
             onSetCategories={setCategories}
-            onSearch={searchPois}
+            onSearch={topScope ? searchTop : searchPois}
+            top={{ scope: topScope, area: topResult?.area ?? null }}
+            onTopScope={setTopScope}
             onSelect={openPoi}
             onContextMenu={openPoiMenu}
             onBack={() => toggleSidePanel('explore')}
-            loadWiki={(ref) => poiWiki(ref)}
+            loadAbout={(query) => placeAbout(query)}
           />
         {/if}
       </div>
@@ -1523,6 +1602,7 @@
 
     {#snippet dayHead(d: Day)}
       {@const summary = schedules.get(d.id)?.summary}
+      {@const openingCounts = dayViews.find((v) => v.day.id === d.id)?.openingCounts}
       <div class="dayhead">
         <div class="day-head">
           <div class="day-title">
@@ -1534,6 +1614,7 @@
           <DaySummary
             {summary}
             {canEdit}
+            opening={openingCounts}
             onReorganize={() => {
               selectedDay = d.id;
               reorganizing = true;
@@ -1622,7 +1703,7 @@
         {onPopupClose}
         findPlaceAt={canEdit ? findPlaceAt : undefined}
         onViewChange={(v) => (mapView = v)}
-        pois={exploring ? pois : []}
+        pois={exploring ? shownPois : []}
         {hoveredPoi}
         onPickPoi={pickPoi}
         onHoverPoi={(poiId) => (hoveredPoi = poiId)}
@@ -1673,6 +1754,8 @@
                         onDrop={drop}
                         after={legAfter}
                         {times}
+                        opening={dayView?.opening}
+                        onMoveToDay={moveStepTo}
                         dense={density === 'compact'}
                       />
                     </div>
@@ -1738,6 +1821,8 @@
                         onDrop={(id, target) => drop(id, { ...target, dayId: v.day.id })}
                         after={legAfter}
                         times={v.times}
+                        opening={v.opening}
+                        onMoveToDay={moveStepTo}
                         dense={density === 'compact'}
                       />
                     </div>
@@ -1818,6 +1903,7 @@
       mode="create"
       stayDate={day?.date ?? trip.startDate}
       onCreate={createNewPlace}
+      loadAbout={online ? placeAbout : undefined}
       onPickOnMap={mapVisible ? () => pickOnMap(draft.name) : undefined}
       onClose={() => (newPlace = null)}
     />
@@ -1870,6 +1956,8 @@
       photoUrl={editingStep.photo ? stepPhotoUrl(id, editingStep.id, editingStep.photo) : null}
       onUploadPhoto={uploadPhoto}
       onRemovePhoto={removePhoto}
+      visit={editingVisit}
+      loadAbout={online ? placeAbout : undefined}
       onClose={() => (editingStepId = null)}
     />
   {/if}

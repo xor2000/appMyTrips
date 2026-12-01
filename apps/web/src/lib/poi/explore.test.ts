@@ -17,8 +17,15 @@ describe('poiStepInput', () => {
       address: '107 Rue de Rivoli, 75001 Paris',
       openingHours: 'Tu-Su 11:00-18:00',
       osmRef: 'N2001',
+      wikidata: null,
       notes: '',
     });
+  });
+
+  it('garde l’entité Wikidata (première valeur valide du tag OSM)', () => {
+    expect(poiStepInput(makePoi({ wikidata: 'Q19675' }), null).wikidata).toBe('Q19675');
+    expect(poiStepInput(makePoi({ wikidata: 'Q1;Q2' }), null).wikidata).toBe('Q1');
+    expect(poiStepInput(makePoi({ wikidata: 'pas un Q' }), null).wikidata).toBeNull();
   });
 
   it('met le site, le téléphone et la cuisine dans les notes', () => {
@@ -31,6 +38,15 @@ describe('poiStepInput', () => {
       'Site : https://madparis.fr\nTél. : +33 1 44 55 57 50\nCuisine : french, bistro',
     );
     expect(poiStepInput(poi, null).dayId).toBeNull();
+  });
+
+  it('incontournable : sans adresse (sa ligne d’info n’en est pas une)', () => {
+    const poi = makePoi({
+      source: 'wikidata',
+      address: '1er · Patrimoine mondial',
+      wikidata: 'Q1',
+    });
+    expect(poiStepInput(poi, null).address).toBeNull();
   });
 
   it('tronque des horaires trop longs pour le schéma d’étape', () => {

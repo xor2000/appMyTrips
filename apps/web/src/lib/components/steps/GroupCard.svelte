@@ -4,6 +4,7 @@
   import ChevronRight from 'lucide-svelte/icons/chevron-right';
   import { plural } from '#lib/format.ts';
   import { contextMenuKey, type MenuPoint } from '#lib/steps/contextMenu.ts';
+  import type { OpeningAlert } from '#lib/trips/dayViews.ts';
   import { endDrag, startDrag } from '#lib/steps/dnd.svelte.ts';
   import { GROUP_ICON, STEP_ICONS } from '#lib/steps/icons.ts';
   import DropZone from './DropZone.svelte';
@@ -22,6 +23,10 @@
     /** Rendu après chaque étape du dossier sauf la dernière : tuile de trajet. */
     after?: Snippet<[string]>;
     times?: Map<string, ScheduledItem>;
+    /** Alertes d'ouverture, par clé d'étape. */
+    opening?: Map<string, OpeningAlert>;
+    /** « Déplacer au jour N » d'un lieu fermé ce jour. */
+    onMoveToDay?: (step: Step, dayId: string) => void;
     /** Variante compacte (colonne des idées). */
     dense?: boolean;
   }
@@ -36,6 +41,8 @@
     onDropInto,
     after,
     times = new Map(),
+    opening = new Map(),
+    onMoveToDay,
     dense = false,
   }: Props = $props();
 
@@ -123,6 +130,8 @@
             {dense}
             highlighted={highlighted === child.id}
             time={times.get(child.id) ?? null}
+            opening={opening.get(child.id) ?? null}
+            {onMoveToDay}
             {onEdit}
             {onContextMenu}
           />

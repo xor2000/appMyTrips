@@ -14,7 +14,7 @@ import {
   deleteStay,
   deleteStep,
   explorePois,
-  poiWiki,
+  placeAbout,
   reversePlace,
   searchPlaces,
   updateLeg,
@@ -339,10 +339,13 @@ describe('découverte de lieux', () => {
     ).rejects.toThrow(/indisponible/);
   });
 
-  it('charge le résumé Wikipédia d’un lieu', async () => {
-    const fetcher = json(200, { summary: { title: 'Louvre' } });
-    expect(await poiWiki('fr:Musée du Louvre', fetcher)).toEqual({ title: 'Louvre' });
-    expect(firstCall(fetcher)[0]).toBe('/api/poi/wiki?ref=fr%3AMus%C3%A9e+du+Louvre');
+  it('charge « À propos » d’un lieu par son article, ou par son nom et sa position', async () => {
+    const fetcher = json(200, { wikidata: 'Q1' });
+    expect(await placeAbout({ ref: 'fr:Musée du Louvre' }, fetcher)).toEqual({ wikidata: 'Q1' });
+    expect(firstCall(fetcher)[0]).toBe('/api/wiki/about?ref=fr%3AMus%C3%A9e+du+Louvre');
+    const byName = json(200, { wikidata: null });
+    await placeAbout({ name: 'Louvre', lat: 48.86, lng: 2.33 }, byName);
+    expect(firstCall(byName)[0]).toBe('/api/wiki/about?name=Louvre&lat=48.86&lng=2.33');
   });
 });
 

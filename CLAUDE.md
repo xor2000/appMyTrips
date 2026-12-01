@@ -142,7 +142,10 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   affiche sa page d'erreur 500.
 - **E2E et services externes** : Photon et Overpass sont appelés par le Worker, pas par le
   navigateur (une interception Playwright ne les voit pas). Playwright lance des services factices
-  (`e2e/mock-services.mjs`, port 8798) et passe `PHOTON_URL` et `OVERPASS_URLS` à `wrangler dev`.
+  (`e2e/mock-services.mjs`, port 8798) et passe `PHOTON_URL`, `OVERPASS_URLS`, `WIKIPEDIA_URL`
+  (modèle avec `{lang}`), `WIKIDATA_URL` et `WIKIDATA_SPARQL_URL` à `wrangler dev` (Wikipédia,
+  Wikidata et SPARQL aussi appelés par le Worker). Pour un seul fichier e2e :
+  `pnpm exec playwright test e2e/x.spec.ts` (`pnpm test:e2e -- x.spec.ts` lance toute la suite).
   Après un glisser-déposer, attendre que le résultat soit affiché avant l'action suivante.
 - **Ajout d'un trajet (timeline « Liste »)** : sans trajet, la barre « + trajet » est masquée et
   sans `pointer-events` hors survol. En e2e, survoler la tuile (`tile.hover()`) avant de cliquer un

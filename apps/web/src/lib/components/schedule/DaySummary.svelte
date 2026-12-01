@@ -10,9 +10,11 @@
     onReorganize: () => void;
     /** Contenu placé juste sous la barre, à droite de la légende (taille des lieux). */
     aside?: Snippet;
+    /** Lieux fermés ce jour et visites hors des horaires d'ouverture. */
+    opening?: { closed: number; outside: number };
   }
 
-  let { summary, canEdit, onReorganize, aside }: Props = $props();
+  let { summary, canEdit, onReorganize, aside, opening }: Props = $props();
 
   const total = $derived(
     Math.max(1, summary.onSiteMin + summary.travelMin + summary.freeMin + summary.overrunMin),
@@ -29,6 +31,10 @@
     [
       summary.overrunMin > 0 && `Dépasse la journée de ${formatDuration(summary.overrunMin)}`,
       summary.conflictCount > 0 && plural(summary.conflictCount, 'conflit'),
+      opening && opening.closed > 0 && plural(opening.closed, 'lieu fermé', 'lieux fermés'),
+      opening &&
+        opening.outside > 0 &&
+        plural(opening.outside, 'horaire d’ouverture dépassé', 'horaires d’ouverture dépassés'),
     ].filter((p): p is string => typeof p === 'string'),
   );
   const fixable = $derived(summary.overrunMin > 0 || summary.conflictCount > 0);

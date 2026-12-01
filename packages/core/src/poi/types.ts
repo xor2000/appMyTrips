@@ -21,7 +21,8 @@ export interface Poi {
   wikidata: string | null;
   /** Tag OSM `wikipedia` : « langue:titre ». */
   wikipedia: string | null;
-  source: 'overpass' | 'geoapify';
+  /** `wikidata` : incontournable (voir `wiki/top`), vu comme un lieu de la découverte. */
+  source: 'overpass' | 'geoapify' | 'wikidata';
 }
 
 /** Résumé Wikipédia d'un lieu (chargé à la demande). */

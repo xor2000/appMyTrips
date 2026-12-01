@@ -1,6 +1,7 @@
-import { stepTypeFromOsm, type Place } from '@mytrips/core';
+import { stepTypeFromOsm, type Place, type TopResult } from '@mytrips/core';
 import { Hono } from 'hono';
 import type { AuthEnv } from '../auth/session';
+import type { Bindings } from '../env';
 
 const DEFAULT_PHOTON_URL = 'https://photon.komoot.io';
 /** Identification demandée par la politique d'usage de Photon (sans donnée personnelle). */
@@ -33,6 +34,42 @@ function toPlace(f: PhotonFeature): Place | null {
     type: stepTypeFromOsm(str('osm_key'), str('osm_value')),
     osmRef: osmType && osmId !== undefined ? `${osmType}${osmId}` : null,
   };
+}
+
+/**
+ * Noms de la zone d'un point (ville, région, pays) par le géocodage inverse de Photon ; noms nuls si
+ * le service échoue (ils ne servent qu'aux libellés).
+ */
+export async function reverseArea(
+  fetchImpl: typeof fetch,
+  env: Pick<Bindings, 'PHOTON_URL'>,
+  point: { lat: number; lng: number },
+): Promise<TopResult['area']> {
+  const none = { city: null, region: null, country: null };
+  try {
+    const base = (env.PHOTON_URL ?? DEFAULT_PHOTON_URL).replace(/\/+$/, '');
+    const params = new URLSearchParams({
+      lat: String(point.lat),
+      lon: String(point.lng),
+      lang: 'fr',
+      limit: '1',
+    }).toString();
+    const res = await fetchImpl(`${base}/reverse?${params}`, {
+      headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
+      // Simples libellés : un Photon lent ne doit pas retenir la recherche.
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return none;
+    const body = (await res.json()) as { features?: PhotonFeature[] };
+    const p = body.features?.[0]?.properties ?? {};
+    const str = (...keys: string[]) => {
+      for (const k of keys) if (typeof p[k] === 'string' && p[k]) return p[k] as string;
+      return null;
+    };
+    return { city: str('city', 'town', 'village'), region: str('state'), country: str('country') };
+  } catch {
+    return none;
+  }
 }
 
 function parseCoord(value: string | undefined, max: number): number | null {

@@ -11,8 +11,11 @@
   import {
     STEP_TYPES,
     STEP_TYPE_INFO,
+    checkOpening,
     defaultDuration,
     type Day,
+    type LocalTime,
+    type PlaceAbout as About,
     type GpxData,
     type Step,
     type StepPatch,
@@ -24,11 +27,13 @@
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import MapPin from 'lucide-svelte/icons/map-pin';
   import { onDestroy, untrack } from 'svelte';
-  import { dayTitle, formatKm } from '#lib/format.ts';
+  import { dayTitle, formatHour, formatKm } from '#lib/format.ts';
   import { readGpxFile } from '#lib/gpx/import.ts';
   import { STEP_ICONS } from '#lib/steps/icons.ts';
   import ElevationProfile from '../gpx/ElevationProfile.svelte';
   import Modal from '../Modal.svelte';
+  import PlaceAbout from '../wiki/PlaceAbout.svelte';
+  import type { AboutQuery } from '#lib/api.ts';
 
   interface Props {
     /** Étape modifiée ; en création, brouillon tiré du lieu choisi (sans identifiant). */
@@ -59,6 +64,10 @@
     /** Modification : nouvelle photo, enregistrée aussitôt (réduite par la page). */
     onUploadPhoto?: (file: File) => Promise<void>;
     onRemovePhoto?: () => Promise<void>;
+    /** Visite planifiée (date du jour et horaires calculés) : vérification des horaires d'ouverture. */
+    visit?: { date: string; start: LocalTime; end: LocalTime } | null;
+    /** « À propos » (Wikipédia, Wikidata) ; absent : pas de section (hors ligne). */
+    loadAbout?: (query: AboutQuery) => Promise<About>;
   }
 
   let {
@@ -77,7 +86,20 @@
     photoUrl = null,
     onUploadPhoto,
     onRemovePhoto,
+    visit = null,
+    loadAbout,
   }: Props = $props();
+
+  /** « À propos » : entité Wikidata du lieu, sinon recherche par son nom et sa position. */
+  const aboutQuery = untrack((): AboutQuery | null => {
+    if (step.kind === 'group') return null;
+    if (step.wikidata) return { ref: step.wikidata };
+    return step.lat !== null && step.lng !== null
+      ? { name: step.name, lat: step.lat, lng: step.lng }
+      : null;
+  });
+  /** Section repliée à l'ouverture : rien n'est chargé avant de la déplier. */
+  let aboutOpen = $state(false);
 
   /** Préfixe des identifiants des titres de sections. */
   const uid = Math.random().toString(36).slice(2);
@@ -112,6 +134,26 @@
   let bookingRef = $state(start.bookingRef ?? '');
   let bookingUrl = $state(start.bookingUrl ?? '');
   let openingHours = $state(start.openingHours ?? '');
+  /** Horaires d'ouverture saisis, comparés à la visite planifiée (suit la saisie). */
+  const openingStatus = $derived(
+    visit ? checkOpening(openingHours, visit.date, visit.start, visit.end) : null,
+  );
+  const openingCheck = $derived.by(() => {
+    if (!visit || !openingStatus) return null;
+    const from = formatHour(visit.start.time);
+    const to = formatHour(visit.end.time);
+    switch (openingStatus.kind) {
+      case 'closed_day':
+        return 'Fermé ce jour-là.';
+      case 'closes_early':
+        return `La visite (${from} → ${to}) dépasse la fermeture à ${formatHour(openingStatus.at)}.`;
+      case 'opens_later':
+        return `Arrivée à ${from}, avant l’ouverture à ${formatHour(openingStatus.at)}.`;
+      default:
+        return null;
+    }
+  });
+
   let useElevation = $state(start.useElevation);
   // Position à 6 décimales (environ 10 cm), comme la maquette ; texte pour garder la saisie.
   const coord = (v: number | null) => (v === null ? '' : v.toFixed(6));
@@ -269,6 +311,10 @@
     if (orNull(bookingUrl) !== start.bookingUrl) patch.bookingUrl = orNull(bookingUrl);
     if (orNull(openingHours) !== start.openingHours) patch.openingHours = orNull(openingHours);
     if (useElevation !== start.useElevation) patch.useElevation = useElevation;
+    // Lieu renommé ou déplacé : son entité Wikidata ne le désigne plus forcément.
+    if (start.wikidata && (patch.name !== undefined || patch.lat !== undefined)) {
+      patch.wikidata = null;
+    }
     if (Object.keys(patch).length === 0) {
       onClose();
       return;
@@ -551,6 +597,13 @@
               placeholder="Format OpenStreetMap, ex. Mo-Fr 09:00-18:00"
             />
           </label>
+          {#if openingCheck}
+            <p class="opening-check" role="status" data-testid="opening-check">{openingCheck}</p>
+          {:else if visit && openingHours.trim() !== '' && openingStatus?.kind === 'unknown'}
+            <p class="hint" data-testid="opening-unknown">
+              Format non compris : horaires non vérifiés.
+            </p>
+          {/if}
         </section>
         {#if isHike}
           <fieldset class="hike">
@@ -591,6 +644,22 @@
           Notes
           <textarea rows="3" bind:value={notes} maxlength="5000"></textarea>
         </label>
+        {#if loadAbout && aboutQuery}
+          {@const query = aboutQuery}
+          <section class="group" aria-labelledby={`${uid}-about`}>
+            <h3 id={`${uid}-about`}>
+              <button
+                type="button"
+                class="about-toggle"
+                aria-expanded={aboutOpen}
+                onclick={() => (aboutOpen = !aboutOpen)}>À propos</button
+              >
+            </h3>
+            {#if aboutOpen}
+              <PlaceAbout name={start.name} load={() => loadAbout(query)} />
+            {/if}
+          </section>
+        {/if}
       {/if}
       {#if error}
         <p class="form-error" role="alert">{error}</p>
@@ -667,6 +736,15 @@
   .hike legend {
     padding: 0 var(--space-1);
     font-weight: 700;
+  }
+
+  .opening-check {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--warn-soft);
+    color: var(--fg);
+    font-size: 13px;
   }
 
   .stats,
@@ -766,6 +844,26 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--accent-strong);
+  }
+
+  /* Titre de section cliquable (même aspect que les autres titres). */
+  .about-toggle {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+
+  .about-toggle::after {
+    content: ' ▸';
+  }
+
+  .about-toggle[aria-expanded='true']::after {
+    content: ' ▾';
   }
 
   .group-head {

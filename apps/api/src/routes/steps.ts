@@ -68,9 +68,9 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
         .prepare(
           `INSERT INTO steps (id, trip_id, day_id, parent_id, position, kind, type, name, lat, lng,
              address, exit_lat, exit_lng, duration_min, fixed_start, timezone, opening_hours,
-             osm_ref, booking_ref, booking_url, notes, gpx_stats, gpx_track, use_elevation,
+             osm_ref, wikidata, booking_ref, booking_url, notes, gpx_stats, gpx_track, use_elevation,
              duration_manual, icon, color, created_at, updated_at)
-           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
            WHERE ${guard}`,
         )
         .bind(
@@ -92,6 +92,7 @@ export function registerStepRoutes(trips: Hono<TripsEnv>) {
           hasPoint ? timezoneAt(s.lat!, s.lng!) : null,
           s.openingHours ?? null,
           s.osmRef ?? null,
+          s.wikidata ?? null,
           s.bookingRef ?? null,
           s.bookingUrl ?? null,
           s.notes,

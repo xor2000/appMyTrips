@@ -3,7 +3,8 @@
   import Clock from 'lucide-svelte/icons/clock';
   import Hourglass from 'lucide-svelte/icons/hourglass';
   import Lock from 'lucide-svelte/icons/lock';
-  import { formatDuration, formatKm } from '#lib/format.ts';
+  import { formatDuration, formatKm, openingLabel } from '#lib/format.ts';
+  import type { OpeningAlert } from '#lib/trips/dayViews.ts';
   import { contextMenuKey, type MenuPoint } from '#lib/steps/contextMenu.ts';
   import { endDrag, startDrag } from '#lib/steps/dnd.svelte.ts';
   import { GROUP_ICON, STEP_ICONS } from '#lib/steps/icons.ts';
@@ -21,6 +22,10 @@
     time?: ScheduledItem | null;
     /** Variante compacte (colonne des idées) : moins haute. */
     dense?: boolean;
+    /** Lieu fermé ou visite hors des horaires d'ouverture. */
+    opening?: OpeningAlert | null;
+    /** « Déplacer au jour N » d'un lieu fermé ce jour. */
+    onMoveToDay?: (step: Step, dayId: string) => void;
   }
 
   let {
@@ -32,6 +37,8 @@
     onContextMenu,
     time = null,
     dense = false,
+    opening = null,
+    onMoveToDay,
   }: Props = $props();
 
   const info = $derived(step.type ? STEP_TYPE_INFO[step.type] : null);
@@ -104,6 +111,14 @@
           {#if late > 0}
             <span class="chip late">Conflit +{formatDuration(late)}</span>
           {/if}
+          {#if opening}
+            <span
+              class="chip"
+              class:late={opening.status.kind === 'closed_day'}
+              class:outside={opening.status.kind !== 'closed_day'}
+              data-testid="opening-alert">{openingLabel(opening.status)}</span
+            >
+          {/if}
           {#if step.fixedStart}
             <span class="chip fixed" title="Heure fixe"><Lock size={10} />{step.fixedStart}</span>
           {/if}
@@ -134,6 +149,15 @@
       {/if}
     </button>
   </div>
+  {#if canEdit && opening?.moveTo && onMoveToDay}
+    {@const target = opening.moveTo}
+    <!-- Hors du bouton principal (pas de bouton dans un bouton). -->
+    <div class="move">
+      <button type="button" class="move-btn" onclick={() => onMoveToDay(step, target.dayId)}
+        >Déplacer au {target.label}</button
+      >
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -361,6 +385,27 @@
   .late {
     background: var(--bad-soft);
     color: var(--bad);
+  }
+
+  .outside {
+    background: var(--warn-soft);
+    color: var(--warn);
+  }
+
+  .move {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 2px;
+  }
+
+  .move-btn {
+    padding: 1px var(--space-2);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: var(--bad-soft);
+    color: var(--bad);
+    font: 700 11px var(--font-display);
+    cursor: pointer;
   }
 
   .fixed {

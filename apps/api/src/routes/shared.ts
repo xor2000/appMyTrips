@@ -108,3 +108,22 @@ export function jsonChunks(items: unknown[], maxBytes: number): string[] {
   if (parts.length > 0) chunks.push(`[${parts.join(',')}]`);
   return chunks;
 }
+
+/**
+ * Point `lat`/`lng` d'une requête : undefined si absent, null si invalide (vide, non numérique,
+ * hors bornes).
+ */
+export function parsePoint(
+  lat: string | undefined,
+  lng: string | undefined,
+): { lat: number; lng: number } | null | undefined {
+  if (lat === undefined && lng === undefined) return undefined;
+  if (lat === undefined || lng === undefined || lat.trim() === '' || lng.trim() === '') return null;
+  const point = { lat: Number(lat), lng: Number(lng) };
+  const valid =
+    Number.isFinite(point.lat) &&
+    Number.isFinite(point.lng) &&
+    Math.abs(point.lat) <= 90 &&
+    Math.abs(point.lng) <= 180;
+  return valid ? point : null;
+}

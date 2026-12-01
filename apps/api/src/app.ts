@@ -7,6 +7,7 @@ import { invitationRoutes } from './routes/invitations';
 import { legRoutes, routeRoutes } from './routes/legs';
 import { poiRoutes } from './routes/poi';
 import { trips } from './routes/trips';
+import { wikiRoutes } from './routes/wiki';
 
 /**
  * Application Hono de l'API. `auth` permet aux tests d'injecter une identité (en production :
@@ -36,6 +37,7 @@ export function createApp(
   const outbound = options.fetch ?? ((input, init) => fetch(input, init));
   app.route('/geocode', geocodeRoutes(outbound));
   app.route('/poi', poiRoutes(outbound));
+  app.route('/wiki', wikiRoutes(outbound));
   app.route('/trips', legRoutes(outbound));
   app.route('/route', routeRoutes(outbound));
 

@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { POI_CATEGORY_INFO, wikiRef, type Poi, type WikiSummary } from '@mytrips/core';
+  import { POI_CATEGORY_INFO, wikiRef, type PlaceAbout as About, type Poi } from '@mytrips/core';
   import ResultRow from '#lib/components/places/ResultRow.svelte';
+  import PlaceAbout from '#lib/components/wiki/PlaceAbout.svelte';
+  import type { AboutQuery } from '#lib/api.ts';
   import type { MenuPoint } from '#lib/steps/contextMenu.ts';
 
   interface Props {
@@ -9,24 +11,16 @@
     added: boolean;
     onSelect: (poi: Poi) => void;
     onContextMenu: (poi: Poi, point: MenuPoint) => void;
-    loadWiki: (ref: string) => Promise<WikiSummary | null>;
+    /** « À propos » (Wikipédia, Wikidata), chargé à la première sélection du lieu. */
+    loadAbout: (query: AboutQuery) => Promise<About>;
   }
 
-  let { poi, selected, added, onSelect, onContextMenu, loadWiki }: Props = $props();
+  let { poi, selected, added, onSelect, onContextMenu, loadAbout }: Props = $props();
 
-  const ref = $derived(wikiRef(poi));
-  let wiki = $state<{ ref: string; summary: WikiSummary | null } | 'loading' | 'error' | null>(
-    null,
-  );
-
-  // Résumé Wikipédia chargé à la première sélection du lieu.
-  $effect(() => {
-    if (!selected || !ref || wiki !== null) return;
-    const current = ref;
-    wiki = 'loading';
-    loadWiki(current)
-      .then((summary) => (wiki = { ref: current, summary }))
-      .catch(() => (wiki = 'error'));
+  /** Article lié par OSM, sinon recherche par le nom autour du lieu. */
+  const query = $derived.by((): AboutQuery => {
+    const ref = wikiRef(poi);
+    return ref ? { ref } : { name: poi.name, lat: poi.lat, lng: poi.lng };
   });
 </script>
 
@@ -44,21 +38,7 @@
 >
   {#if selected}
     <div class="detail">
-      {#if wiki === 'loading'}
-        <p class="muted">Chargement du résumé…</p>
-      {:else if wiki === 'error'}
-        <p class="muted">Résumé Wikipédia indisponible.</p>
-      {:else if wiki?.summary}
-        <div class="wiki">
-          {#if wiki.summary.thumbnail}
-            <img src={wiki.summary.thumbnail} alt={poi.name} loading="lazy" />
-          {/if}
-          <p>{wiki.summary.extract}</p>
-        </div>
-        <!-- Lien externe (Wikipédia) : resolve() ne s'applique qu'aux routes de l'appli. -->
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-        <a href={wiki.summary.url} target="_blank" rel="noopener noreferrer">Lire sur Wikipédia</a>
-      {/if}
+      <PlaceAbout name={poi.name} load={() => loadAbout(query)} />
       <dl>
         {#if poi.openingHours}
           <dt>Horaires</dt>
@@ -88,30 +68,6 @@
     gap: var(--space-2);
     padding: 0 var(--space-3) var(--space-3);
     font-size: 13px;
-  }
-
-  .wiki {
-    display: flex;
-    gap: var(--space-3);
-    align-items: flex-start;
-  }
-
-  .wiki img {
-    flex: none;
-    width: 88px;
-    height: 88px;
-    object-fit: cover;
-    border-radius: var(--radius-md);
-  }
-
-  .wiki p {
-    margin: 0;
-    line-height: 1.45;
-  }
-
-  .muted {
-    margin: 0;
-    color: var(--muted);
   }
 
   dl {

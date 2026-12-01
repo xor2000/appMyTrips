@@ -421,9 +421,10 @@ test('« Explorer la zone » : « Tous » lance une seule recherche, résultats 
   await chips.getByRole('button', { name: 'Tous', exact: true }).click();
   const list = explore.getByRole('group', { name: 'Lieux trouvés' });
   await expect(list.getByRole('listitem')).toHaveCount(4);
-  // Toutes les catégories cochées, en une seule requête.
+  // Toutes les catégories cochées (« Incontournables » mis à part), en une seule requête.
   for (const button of await chips.getByRole('button').all()) {
-    await expect(button).toHaveAttribute('aria-pressed', 'true');
+    const top = (await button.textContent())?.includes('Incontournables');
+    await expect(button).toHaveAttribute('aria-pressed', top ? 'false' : 'true');
   }
   expect(searches).toHaveLength(1);
   expect(new URL(searches[0]!).searchParams.get('categories')?.split(',')).toHaveLength(9);

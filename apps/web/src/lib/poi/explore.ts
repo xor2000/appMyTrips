@@ -1,8 +1,14 @@
-import { POI_CATEGORIES, type Poi, type PoiCategory } from '@mytrips/core';
+import { POI_CATEGORIES, wikiRef, type Poi, type PoiCategory } from '@mytrips/core';
 import type { MapView, StepInput } from '#lib/api.ts';
 
 /** Longueur maximale des horaires dans le schéma d'étape. */
 const MAX_OPENING_HOURS = 500;
+
+/** Entité Wikidata d'un lieu : première valeur du tag OSM (`wikiRef`), si elle est valide. */
+function wikidataOf(poi: Poi): string | null {
+  const ref = poi.wikidata ? wikiRef({ wikidata: poi.wikidata, wikipedia: null }) : null;
+  return ref && /^Q\d{1,12}$/.test(ref) ? ref : null;
+}
 
 /** Étape pré-remplie depuis un lieu découvert (jour, ou null pour les idées). */
 export function poiStepInput(poi: Poi, dayId: string | null): StepInput {
@@ -19,9 +25,11 @@ export function poiStepInput(poi: Poi, dayId: string | null): StepInput {
     name: poi.name.slice(0, 200),
     lat: poi.lat,
     lng: poi.lng,
-    address: poi.address,
+    // Incontournable : `address` porte son rang et sa description (voir `topPlaceToPoi`).
+    address: poi.source === 'wikidata' ? null : poi.address,
     openingHours: poi.openingHours?.slice(0, MAX_OPENING_HOURS) ?? null,
     osmRef: poi.osmRef,
+    wikidata: wikidataOf(poi),
     notes,
   };
 }

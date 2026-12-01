@@ -107,6 +107,22 @@ describe('StepEditor', () => {
     expect(props.onSave).toHaveBeenCalledWith({ openingHours: 'Mo,We-Su 09:00-18:00' });
   });
 
+  it('autre modification : l’entité Wikidata du lieu reste', async () => {
+    const props = setup(makeStep({ wikidata: 'Q19675' }));
+    await fireEvent.input(screen.getByLabelText('Durée sur place (min)'), {
+      target: { value: '90' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(props.onSave).toHaveBeenLastCalledWith({ durationMin: 90 });
+  });
+
+  it('lieu renommé : patch avec wikidata null', async () => {
+    const props = setup(makeStep({ wikidata: 'Q19675' }));
+    await fireEvent.input(screen.getByLabelText('Nom du lieu'), { target: { value: 'Autre' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(props.onSave).toHaveBeenCalledWith({ name: 'Autre', wikidata: null });
+  });
+
   it('retire l’heure fixe', async () => {
     const props = setup(makeStep({ fixedStart: '09:00' }));
     await fireEvent.click(screen.getByLabelText('Heure fixe'));
@@ -390,5 +406,84 @@ describe('StepEditor en création (bouton « Ajouter un lieu » de la carte)', (
   it('en modification, pas de catégorie « Séjour »', () => {
     setup();
     expect(screen.queryByRole('radio', { name: 'Séjour' })).toBeNull();
+  });
+
+  describe('vérification des horaires d’ouverture', () => {
+    // 2026-07-10 : vendredi.
+    const visit = {
+      date: '2026-07-10',
+      start: { time: '17:30', dayOffset: 0 },
+      end: { time: '18:30', dayOffset: 0 },
+    };
+
+    it('signale une visite qui dépasse la fermeture, et suit la saisie', async () => {
+      setup(makeStep({ openingHours: 'Mo-Su 10:00-18:00' }), undefined, { visit });
+      expect(screen.getByTestId('opening-check').textContent).toContain(
+        'La visite (17 h 30 → 18 h 30) dépasse la fermeture à 18 h.',
+      );
+      const field = screen.getByLabelText('Horaires d’ouverture') as HTMLInputElement;
+      await fireEvent.input(field, { target: { value: 'Sa-Su 10:00-18:00' } });
+      expect(screen.getByTestId('opening-check').textContent).toContain('Fermé ce jour-là.');
+      await fireEvent.input(field, { target: { value: 'Mo-Su 10:00-20:00' } });
+      expect(screen.queryByTestId('opening-check')).toBeNull();
+    });
+
+    it('signale une arrivée avant l’ouverture', () => {
+      setup(makeStep({ openingHours: 'Mo-Su 18:00-23:00' }), undefined, { visit });
+      expect(screen.getByTestId('opening-check').textContent).toContain(
+        'Arrivée à 17 h 30, avant l’ouverture à 18 h.',
+      );
+    });
+
+    it('format non compris : le dit, sans alerte', () => {
+      setup(makeStep({ openingHours: 'Mo-Fr sunrise-sunset' }), undefined, { visit });
+      expect(screen.getByTestId('opening-unknown').textContent).toContain(
+        'Format non compris : horaires non vérifiés.',
+      );
+      expect(screen.queryByTestId('opening-check')).toBeNull();
+    });
+
+    it('sans visite planifiée (idée) : aucune vérification', () => {
+      setup(makeStep({ openingHours: 'Sa-Su 10:00-18:00' }));
+      expect(screen.queryByTestId('opening-check')).toBeNull();
+    });
+  });
+});
+
+describe('StepEditor : À propos (Wikipédia, Wikidata)', () => {
+  const about = {
+    wikidata: 'Q19675',
+    summary: {
+      title: 'Musée du Louvre',
+      extract: 'Le plus grand musée d’art du monde.',
+      thumbnail: null,
+      url: 'https://fr.wikipedia.org/wiki/Mus%C3%A9e_du_Louvre',
+    },
+    facts: null,
+    nearby: [],
+  };
+
+  it('section repliée : rien n’est chargé avant de l’ouvrir', async () => {
+    const loadAbout = vi.fn().mockResolvedValue(about);
+    setup(makeStep({ wikidata: 'Q19675' }), undefined, { loadAbout });
+    const toggle = screen.getByRole('button', { name: 'À propos' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(loadAbout).not.toHaveBeenCalled();
+    await fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(loadAbout).toHaveBeenCalledWith({ ref: 'Q19675' });
+    expect(await screen.findByText('Le plus grand musée d’art du monde.')).toBeTruthy();
+  });
+
+  it('sans entité Wikidata : recherche par le nom et la position', async () => {
+    const loadAbout = vi.fn().mockResolvedValue(about);
+    setup(makeStep(), undefined, { loadAbout });
+    await fireEvent.click(screen.getByRole('button', { name: 'À propos' }));
+    expect(loadAbout).toHaveBeenCalledWith({ name: 'Musée du Louvre', lat: 48.8606, lng: 2.3376 });
+  });
+
+  it('sans chargeur (hors ligne, lecture seule) : pas de section', () => {
+    setup(makeStep());
+    expect(screen.queryByRole('button', { name: 'À propos' })).toBeNull();
   });
 });
