@@ -180,3 +180,26 @@ test('taille d’affichage 80 / 90 / 100 % dans le menu du profil, gardée au re
   await page.getByRole('menuitemradio', { name: '100 %' }).click();
   expect(await zoom()).toBe('1');
 });
+
+for (const scale of ['80', '90'] as const) {
+  test(`taille d’affichage ${scale} % : la page tient dans l’écran, sans barre de défilement`, async ({
+    page,
+  }) => {
+    await page.addInitScript((s) => localStorage.setItem('mytrips.scale', s), scale);
+    await createTrip(page, uniqueName(`Taille ${scale}`));
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).zoom)).toBe(
+      String(Number(scale) / 100),
+    );
+    const overflow = () =>
+      page.evaluate(
+        () => document.documentElement.scrollHeight - document.documentElement.clientHeight,
+      );
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    // Et la remplit jusqu'en bas : la carte touche le bas de l'écran.
+    const gap = await page.evaluate(() => {
+      const el = document.elementFromPoint(innerWidth - 40, innerHeight - 2);
+      return el === document.documentElement || el === document.body;
+    });
+    expect(gap).toBe(false);
+  });
+}

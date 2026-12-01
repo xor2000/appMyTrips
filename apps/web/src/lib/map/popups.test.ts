@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { days, makeLeg, makePoi, makeStep, makeZone } from '#lib/test/fixtures.ts';
+import { days, makeLeg, makePoi, makeStay, makeStep, makeZone } from '#lib/test/fixtures.ts';
 import {
   legPopupContent,
   placeAtPoint,
   placePopupContent,
   poiPopupContent,
+  stayPopupContent,
   stepPopupContent,
   zonePopupContent,
 } from './popups';
@@ -247,5 +248,34 @@ describe('zonePopupContent (comme la fiche d’un polygone de My Maps)', () => {
 
   it('lecture seule : aucune action', () => {
     expect(zonePopupContent(makeZone(), false, handlers).actions).toEqual([]);
+  });
+});
+
+describe('stayPopupContent (marqueur « H » d’un hébergement)', () => {
+  it('« Hébergement », nom, adresse, dates d’arrivée et de départ, notes, Modifier', () => {
+    const edit = vi.fn();
+    const c = stayPopupContent(
+      makeStay({ address: 'Les Contamines', notes: 'Clé chez le voisin' }),
+      true,
+      { edit },
+    );
+    expect(c).toMatchObject({
+      kind: 'stay',
+      category: 'Hébergement',
+      color: '--type-hotel',
+      icon: 'hotel',
+      title: 'Chalet de Cotagne',
+      address: 'Les Contamines',
+      notes: 'Clé chez le voisin',
+      meta: ['Arrivée 10 juillet 2026 · 17:00', 'Départ 12 juillet 2026 · 10:00'],
+      chip: null,
+    });
+    expect(labels(c)).toEqual(['Modifier']);
+    c.actions[0]!.run();
+    expect(edit).toHaveBeenCalledWith('h1');
+  });
+
+  it('lecture seule : aucune action', () => {
+    expect(stayPopupContent(makeStay(), false, { edit: vi.fn() }).actions).toEqual([]);
   });
 });

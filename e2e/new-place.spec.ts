@@ -150,6 +150,33 @@ test('catégorie « Séjour » : un séjour de 2 nuits, en fin de J1, dans J2 et
   await expect(stays).toHaveText([/Check-out · 10:00/]);
 });
 
+test('marqueur « H » d’un hébergement : popup avec nom et dates, « Modifier » ouvre le séjour', async ({
+  page,
+}) => {
+  await tripOnDay1(page);
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
+  await chooseMockPlaceByCoords(
+    page.getByRole('dialog', { name: 'Ajouter un lieu' }),
+    'Hôtel des Arts',
+  );
+  const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
+  await form.getByText('Séjour', { exact: true }).click();
+  await form.getByLabel('Départ le').fill('2026-07-12');
+  await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(timeline(page).getByTestId('stay-card')).toHaveCount(1);
+
+  // Aussi sur « Tout le voyage », où la liste ne montre pas les séjours.
+  await page.getByRole('tab', { name: 'Tout le voyage' }).click();
+  await page.locator('.map-marker', { hasText: 'H' }).click();
+  const popup = page.getByTestId('stay-popup');
+  await expect(popup).toContainText('Hébergement');
+  await expect(popup).toContainText('Hôtel des Arts');
+  await expect(popup).toContainText('Arrivée 10 juillet 2026 · 17:00');
+  await expect(popup).toContainText('Départ 12 juillet 2026 · 10:00');
+  await popup.getByRole('button', { name: 'Modifier' }).click();
+  await expect(page.getByRole('dialog', { name: 'Modifier le séjour' })).toBeVisible();
+});
+
 test('catégorie « Randonnée » : GPX importé dès la création', async ({ page }) => {
   await tripOnDay1(page);
   await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();

@@ -1,6 +1,6 @@
 import type { Day, Stay, Step } from '@mytrips/core';
 import { describe, expect, it } from 'vitest';
-import { mapPoints } from './points';
+import { mapPoints, stayIdOfKey } from './points';
 
 const days: Day[] = [
   { id: 'd1', date: '2026-07-10', dayStart: null, dayEnd: null, notes: '' },
@@ -172,5 +172,17 @@ describe('mapPoints', () => {
         expect(p.idea).toBe(false);
       }
     });
+  });
+});
+
+describe('stayIdOfKey', () => {
+  it('identifiant du séjour d’une clé de marqueur « H » (jour ou tout le voyage)', () => {
+    expect(stayIdOfKey('stay:h1:2026-07-11:start')).toBe('h1');
+    expect(stayIdOfKey('stay:h1')).toBe('h1');
+  });
+
+  it('null pour une étape', () => {
+    expect(stayIdOfKey('s1')).toBeNull();
+    expect(stayIdOfKey('s1:exit')).toBeNull();
   });
 });
