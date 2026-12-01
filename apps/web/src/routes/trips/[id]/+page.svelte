@@ -25,6 +25,7 @@
     type PoiCategory,
     type Role,
     type ScheduledItem,
+    type Stay,
     type Step,
     type StepPatch,
     type StayItem,
@@ -87,6 +88,14 @@
     type PopupTarget,
   } from '#lib/map/popups.ts';
   import { poiStepInput, sameView } from '#lib/poi/explore.ts';
+  import {
+    placeInfo,
+    poiInfo,
+    stayInfo,
+    stepInfo,
+    type PlaceInfoSubject,
+  } from '#lib/places/info.ts';
+  import PlaceInfoDialog from '#lib/components/places/PlaceInfoDialog.svelte';
   import { topPlaceToPoi } from '#lib/poi/top.ts';
   import {
     dayHikeLines,
@@ -143,7 +152,7 @@
   import MyMapsMenu from '#lib/components/steps/MyMapsMenu.svelte';
   import { downloadText } from '#lib/download.ts';
   import { resizePhoto } from '#lib/photos/resize.ts';
-  import { loadPlaceWeather } from '#lib/weather/openMeteo.ts';
+  import { loadPlaceForecast, loadPlaceWeather } from '#lib/weather/openMeteo.ts';
   import {
     dayKmlDocument,
     ideasKmlDocument,
@@ -204,6 +213,9 @@
   let exporting = $state<{ dayId: string | null } | null>(null);
   /** Lieu choisi, à compléter dans la fenêtre « Nouveau lieu » (étape, idée ou séjour). */
   let newPlace = $state<Place | null>(null);
+  /** Ce qu'Explorer sait déjà d'un lieu ajouté par « Ajouter… ». */
+  type PlaceExtra = Pick<Step, 'wikidata' | 'openingHours' | 'notes'>;
+  const NO_EXTRA: PlaceExtra = { wikidata: null, openingHours: null, notes: '' };
   let editingStepId = $state<string | null>(null);
   let editingStayId = $state<string | null>(null);
   /** Tracé d'une zone ou modification de sa forme sur la carte (brut : passé tel quel). */
@@ -218,6 +230,15 @@
   let deletingGroup = $state<Step | null>(null);
   /** Étape (ou dossier vide) en attente de confirmation de suppression. */
   let deletingStep = $state<Step | null>(null);
+  /** Hébergement dont la suppression attend confirmation (info-bulle « H »). */
+  let deletingStay = $state<Stay | null>(null);
+  /** Fiche « Informations » ouverte : le lieu décrit, et où centrer la carte. */
+  let info = $state<{ subject: PlaceInfoSubject; center: FocusTarget | null } | null>(null);
+  /**
+   * « Ajouter… » d'un lieu d'Explorer : entité Wikidata et horaires repris dans la fenêtre
+   * « Nouveau lieu » (vide pour un lieu choisi autrement).
+   */
+  let newPlaceExtra = $state<PlaceExtra>(NO_EXTRA);
   let highlighted = $state<string | null>(null);
   /** Lieu choisi dans la colonne ou sur la carte (popup ouverte) : reste mis en évidence. */
   let selectedKey = $state<string | null>(null);
@@ -359,13 +380,16 @@
   /** Modèle de chaque jour, partagé par les deux affichages (voir lib/trips/dayViews.ts). */
   const dayViews = $derived(buildDayViews({ days, steps, stays, legs }, schedules));
   const dayView = $derived(dayViews.find((v) => v.day.id === selectedDay) ?? null);
-  /** Visite planifiée de l'étape modifiée (date et horaires) : vérification des horaires d'ouverture. */
-  const editingVisit = $derived.by(() => {
-    const step = editingStepId ? steps.find((s) => s.id === editingStepId) : null;
+  /** Visite planifiée d'une étape (date et horaires) : vérification des horaires d'ouverture. */
+  function visitOf(step: Step | null | undefined) {
     const view = step?.dayId ? dayViews.find((v) => v.day.id === step.dayId) : null;
     const time = step && view?.times.get(step.id);
     return view && time ? { date: view.day.date, start: time.start, end: time.end } : null;
-  });
+  }
+  /** Visite planifiée de l'étape modifiée. */
+  const editingVisit = $derived(
+    visitOf(editingStepId ? steps.find((s) => s.id === editingStepId) : null),
+  );
   const labels = $derived(dayView?.labels ?? new Map<string, string>());
   const times = $derived(dayView?.times ?? new Map<string, ScheduledItem>());
   /** Paires de trajets de tous les jours : la tuile d'un trajet se trouve par son départ. */
@@ -567,6 +591,12 @@
   function chooseNewPlace(place: Place) {
     if (adding?.kind !== 'place') return;
     adding = null;
+    fillNewPlace(place);
+  }
+
+  /** Fenêtre « Nouveau lieu » préremplie (`extra` : ce qu'Explorer sait déjà du lieu). */
+  function fillNewPlace(place: Place, extra: PlaceExtra = NO_EXTRA) {
+    newPlaceExtra = extra;
     newPlace = place;
   }
 
@@ -588,11 +618,12 @@
       durationMin: 0,
       fixedStart: null,
       timezone: null,
-      openingHours: null,
+      openingHours: newPlaceExtra.openingHours,
+      wikidata: newPlaceExtra.wikidata,
       osmRef: place.osmRef,
       bookingRef: null,
       bookingUrl: null,
-      notes: '',
+      notes: newPlaceExtra.notes,
       gpx: null,
       useElevation: false,
       durationManual: false,
@@ -621,9 +652,11 @@
     let address = place.address;
     if (moved) address = (await reversePlace(point).catch(() => null))?.address ?? null;
     if (result.kind === 'step') {
+      // Lieu déplacé : ce n'est plus l'élément OSM ni l'entité Wikidata d'origine.
       const osmRef = moved ? null : (result.input.osmRef ?? null);
+      const wikidata = moved ? null : (result.input.wikidata ?? null);
       const known = new Set(steps.map((s) => s.id));
-      await apply(() => createStep(id, version(), { ...result.input, address, osmRef }));
+      await apply(() => createStep(id, version(), { ...result.input, address, osmRef, wikidata }));
       if (photo) {
         // Le lieu créé : la seule nouvelle étape de ce nom et de ce point. Après un conflit de
         // version (voyage rechargé sans création) ou une création simultanée ambiguë, rien.
@@ -789,6 +822,29 @@
     editingStayId = null;
   }
 
+  async function confirmDeleteStay() {
+    const stay = deletingStay;
+    if (!stay) return;
+    await apply(() => deleteStay(id, stay.id, version()));
+    deletingStay = null;
+  }
+
+  /** Fiche « Informations » d'un lieu ; « Centrer » cadre la carte sur lui (carte affichée). */
+  function openInfo(subject: PlaceInfoSubject, center: FocusTarget | null) {
+    info = { subject, center: mapVisible ? center : null };
+  }
+
+  /** Lieu d'Explorer en lieu à ajouter (fenêtre « Nouveau lieu »). */
+  const poiPlace = (poi: Poi): Place => ({
+    name: poi.name,
+    // Incontournable : la ligne d'info (rang, description) n'est pas une adresse.
+    address: poi.source === 'wikidata' ? null : poi.address,
+    type: poi.stepType,
+    osmRef: poi.osmRef,
+    lat: poi.lat,
+    lng: poi.lng,
+  });
+
   async function removeStay() {
     const stayId = editingStayId;
     if (!stayId) return;
@@ -948,8 +1004,13 @@
       if (stayId !== null) {
         const stay = stays.find((x) => x.id === stayId);
         if (!stay) return null;
+        const point = target.point;
         return {
-          ...stayPopupContent(stay, canEdit, { edit: (sid) => (editingStayId = sid) }),
+          ...stayPopupContent(stay, canEdit, {
+            edit: (sid) => (editingStayId = sid),
+            remove: () => (deletingStay = stay),
+            info: () => openInfo(stayInfo(stay), { kind: 'step', key: point.key }),
+          }),
           weather: () =>
             loadPlaceWeather(
               stay.lat,
@@ -962,12 +1023,19 @@
         ? steps.find((x) => x.id === target.point.stepId)
         : undefined;
       if (!step) return null;
+      const photo = step.photo ? stepPhotoUrl(id, step.id, step.photo) : null;
+      const point = target.point;
       const content = stepPopupContent(
         step,
         days,
         canEdit,
-        { edit: (stepId) => (editingStepId = stepId), remove: askDeleteById },
-        step.photo ? stepPhotoUrl(id, step.id, step.photo) : null,
+        {
+          edit: (stepId) => (editingStepId = stepId),
+          remove: askDeleteById,
+          info: () =>
+            openInfo(stepInfo(step, days, photo, visitOf(step)), { kind: 'step', key: point.key }),
+        },
+        photo,
       );
       const { lat, lng } = step;
       if (lat === null || lng === null) return content;
@@ -1004,18 +1072,29 @@
     if (target.kind === 'place') {
       const place = target.place;
       const step = place.osmRef ? steps.find((x) => x.osmRef === place.osmRef) : undefined;
-      return placePopupContent(place, step !== undefined, dayLabel, canEdit, {
-        addToDay: () => addMapPlace(place, selectedDay),
+      return placePopupContent(place, step !== undefined, canEdit, {
+        add: () => fillNewPlace(place),
         addToIdeas: () => addMapPlace(place, null),
+        edit: () => step && (editingStepId = step.id),
         remove: () => step && askDelete(step),
+        info: () => openInfo(placeInfo(place), { kind: 'place', place }),
       });
     }
     const poi = target.poi;
     const step = stepOfPoi(poi);
-    return poiPopupContent(poi, step !== undefined, dayLabel, canEdit, {
-      addToDay: () => addPoi(poi, selectedDay),
+    return poiPopupContent(poi, step !== undefined, canEdit, {
+      add: () => {
+        const input = poiStepInput(poi, null);
+        fillNewPlace(poiPlace(poi), {
+          wikidata: input.wikidata ?? null,
+          openingHours: input.openingHours ?? null,
+          notes: input.notes ?? '',
+        });
+      },
       addToIdeas: () => addPoi(poi, null),
+      edit: () => step && (editingStepId = step.id),
       remove: () => step && askDelete(step),
+      info: () => openInfo(poiInfo(poi), { kind: 'poi', id: poi.id }),
     });
   }
 
@@ -1903,7 +1982,6 @@
       mode="create"
       stayDate={day?.date ?? trip.startDate}
       onCreate={createNewPlace}
-      loadAbout={online ? placeAbout : undefined}
       onPickOnMap={mapVisible ? () => pickOnMap(draft.name) : undefined}
       onClose={() => (newPlace = null)}
     />
@@ -1957,7 +2035,6 @@
       onUploadPhoto={uploadPhoto}
       onRemovePhoto={removePhoto}
       visit={editingVisit}
-      loadAbout={online ? placeAbout : undefined}
       onClose={() => (editingStepId = null)}
     />
   {/if}
@@ -2028,6 +2105,32 @@
       confirmLabel="Supprimer"
       onConfirm={confirmDeleteStep}
       onCancel={() => (deletingStep = null)}
+    />
+  {/if}
+
+  {#if deletingStay}
+    <ConfirmDialog
+      title="Supprimer l’hébergement ?"
+      message={`« ${deletingStay.name} » sera supprimé, avec ses dates et sa réservation.`}
+      confirmLabel="Supprimer"
+      onConfirm={confirmDeleteStay}
+      onCancel={() => (deletingStay = null)}
+    />
+  {/if}
+
+  {#if info}
+    {@const center = info.center}
+    <PlaceInfoDialog
+      subject={info.subject}
+      loadAbout={online ? placeAbout : undefined}
+      loadForecast={online ? loadPlaceForecast : undefined}
+      onCenter={center
+        ? () => {
+            info = null;
+            focusMap(center);
+          }
+        : undefined}
+      onClose={() => (info = null)}
     />
   {/if}
 

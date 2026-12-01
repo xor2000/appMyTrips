@@ -129,6 +129,32 @@ export function parseOpeningHours(text: string | null | undefined): OpeningWeek 
   return week;
 }
 
+/** Plages contiguës ou qui se chevauchent, réunies. */
+function mergeRanges(ranges: OpeningRange[]): OpeningRange[] {
+  const merged: OpeningRange[] = [];
+  for (const r of [...ranges].sort((a, b) => a.from - b.from)) {
+    const last = merged[merged.length - 1];
+    if (last && r.from <= last.to) last.to = Math.max(last.to, r.to);
+    else merged.push({ ...r });
+  }
+  return merged;
+}
+
+/**
+ * Horaires lisibles de chaque jour, lundi à dimanche (« 09:00–12:00, 14:00–18:00 », « Fermé »,
+ * « 24 h/24 »), ou null si le texte n'est pas compris.
+ */
+export function openingWeekLines(text: string | null | undefined): string[] | null {
+  const week = parseOpeningHours(text);
+  if (!week) return null;
+  return week.map((ranges) => {
+    const merged = mergeRanges(ranges);
+    if (merged.length === 0) return 'Fermé';
+    if (merged.length === 1 && merged[0]?.from === 0 && merged[0].to >= 1440) return '24 h/24';
+    return merged.map((r) => `${hhmm(r.from)}–${hhmm(r.to)}`).join(', ');
+  });
+}
+
 /** Résultat de la comparaison d'une visite avec les horaires d'ouverture. */
 export type OpeningStatus =
   | { kind: 'unknown' }
@@ -204,14 +230,8 @@ export function checkOpeningWeek(
       raw.push({ from: r.from + offset * 1440, to: r.to + offset * 1440 });
     }
   }
-  raw.sort((a, b) => a.from - b.from);
   // Plages contiguës ou qui se chevauchent fusionnées (24/7, « 09:00-12:00,12:00-18:00 »).
-  const ranges: OpeningRange[] = [];
-  for (const r of raw) {
-    const prev = ranges[ranges.length - 1];
-    if (prev && r.from <= prev.to) prev.to = Math.max(prev.to, r.to);
-    else ranges.push({ ...r });
-  }
+  const ranges = mergeRanges(raw);
   const containing = ranges.find((r) => r.from <= s && s < r.to);
   if (containing) {
     return e <= containing.to

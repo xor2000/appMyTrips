@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { showTab } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -76,6 +77,7 @@ test('cocher le dénivelé : la durée et les horaires du jour se mettent à jou
   await card.getByRole('button', { name: /Tournette \(test\) Randonnée/ }).click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await showTab(editor, 'Organisation');
   await expect(editor.getByRole('img', { name: /Profil altimétrique/ })).toBeVisible();
   await editor.getByLabel('Inclure le dénivelé (+1 h / 600 m)').check();
   await editor.getByRole('button', { name: 'Enregistrer' }).click();

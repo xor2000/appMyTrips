@@ -346,6 +346,9 @@ describe('découverte de lieux', () => {
     const byName = json(200, { wikidata: null });
     await placeAbout({ name: 'Louvre', lat: 48.86, lng: 2.33 }, byName);
     expect(firstCall(byName)[0]).toBe('/api/wiki/about?name=Louvre&lat=48.86&lng=2.33');
+    const withOsm = json(200, { wikidata: null });
+    await placeAbout({ ref: 'Q1', osm: 'N12' }, withOsm);
+    expect(firstCall(withOsm)[0]).toBe('/api/wiki/about?ref=Q1&osm=N12');
   });
 });
 

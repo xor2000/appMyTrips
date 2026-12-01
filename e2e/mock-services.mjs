@@ -76,7 +76,12 @@ const claim = (property, value, type = 'wikibase-entityid') => ({
 const LOUVRE_ENTITY = {
   id: 'Q19675',
   sitelinks: { frwiki: { title: 'Musée du Louvre' } },
+  descriptions: { fr: { value: 'musée d’art à Paris' } },
   claims: {
+    P18: [claim('P18', 'Louvre Pyramide.jpg', 'string')],
+    P373: [claim('P373', 'Louvre Museum', 'string')],
+    P856: [claim('P856', 'https://www.louvre.fr', 'string')],
+    P131: [claim('P131', { id: 'Q90' })],
     P571: [claim('P571', { time: '+1793-08-10T00:00:00Z' }, 'time')],
     P84: [claim('P84', { id: 'Q46868' })],
     P1435: [claim('P1435', { id: 'Q10387684' })],
@@ -86,14 +91,23 @@ const LOUVRE_ENTITY = {
 const LABELS = {
   Q46868: 'Ieoh Ming Pei',
   Q10387684: 'monument historique classé',
+  Q90: 'Paris',
 };
+// Guides Wikivoyage des entités (libellés et liens demandés ensemble).
+const GUIDES = { Q90: { frwikivoyage: { title: 'Paris' } } };
 
 function wikidataApi(params) {
-  if (params.get('props') === 'labels') {
+  if (params.get('props')?.startsWith('labels')) {
     const ids = (params.get('ids') ?? '').split('|');
     return {
       entities: Object.fromEntries(
-        ids.map((id) => [id, { labels: LABELS[id] ? { fr: { value: LABELS[id] } } : {} }]),
+        ids.map((id) => [
+          id,
+          {
+            labels: LABELS[id] ? { fr: { value: LABELS[id] } } : {},
+            sitelinks: GUIDES[id] ?? {},
+          },
+        ]),
       ),
     };
   }
@@ -141,8 +155,57 @@ function sparql(query) {
   return { head: { vars: [] }, results: { bindings } };
 }
 
+// Tags OSM d'un élément demandé par sa référence (fiche « Informations ») : ceux de la découverte,
+// plus des informations pratiques pour le Louvre.
+const PRACTICAL_TAGS = {
+  1000: { phone: '+33 1 40 20 50 50', fee: 'yes', charge: '22 EUR', wheelchair: 'yes' },
+};
+
+/** Images Wikimedia Commons du Louvre (servies par ce même service). */
+function commonsImage(name) {
+  return {
+    title: `File:${name}`,
+    imageinfo: [
+      {
+        mime: 'image/png',
+        width: 1,
+        url: `http://localhost:${PORT}/img/${encodeURIComponent(name)}`,
+        thumburl: `http://localhost:${PORT}/img/${encodeURIComponent(name)}`,
+        descriptionurl: `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(name)}`,
+        extmetadata: {
+          Artist: { value: '<a href="//commons.wikimedia.org/wiki/User:Anne">Anne</a>' },
+          LicenseShortName: { value: 'CC BY-SA 4.0' },
+        },
+      },
+    ],
+  };
+}
+function commons(params) {
+  const pages =
+    params.get('generator') === 'categorymembers'
+      ? params.get('gcmtitle') === 'Category:Louvre Museum'
+        ? [commonsImage('Louvre Pyramide.jpg'), commonsImage('Cour Napoléon.jpg')]
+        : []
+      : params.get('titles') === 'File:Louvre Pyramide.jpg'
+        ? [commonsImage('Louvre Pyramide.jpg')]
+        : [];
+  return { query: { pages: Object.fromEntries(pages.map((p, i) => [String(i + 1), p])) } };
+}
+// Image PNG d'un pixel.
+const PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 /** Réponse Overpass : éléments dont les tags correspondent à l'une des règles de la requête. */
 function overpass(query) {
+  const byId = /^\[out:json\]\[timeout:\d+\];(node|way|relation)\((\d+)\);out tags;$/.exec(query);
+  if (byId) {
+    const el = OVERPASS_ELEMENTS.find((e) => e.type === byId[1] && e.id === Number(byId[2]));
+    return {
+      elements: el ? [{ ...el, tags: { ...el.tags, ...PRACTICAL_TAGS[el.id] } }] : [],
+    };
+  }
   const rules = [...query.matchAll(/nwr\["([^"]+)"~"\^\(([^)]+)\)\$"\]/g)].map((m) => ({
     key: m[1],
     values: m[2].split('|'),
@@ -216,6 +279,12 @@ createServer(async (req, res) => {
   // Transitous : aucun itinéraire (la saisie manuelle prend le relais).
   if (url.pathname === '/transitous/api/v5/plan') {
     return res.end(JSON.stringify({ itineraries: [], direct: [] }));
+  }
+  if (url.pathname === '/commons/w/api.php')
+    return res.end(JSON.stringify(commons(url.searchParams)));
+  if (url.pathname.startsWith('/img/')) {
+    res.setHeader('content-type', 'image/png');
+    return res.end(PIXEL);
   }
   if (url.pathname === '/wikidata/w/api.php') {
     return res.end(JSON.stringify(wikidataApi(url.searchParams)));

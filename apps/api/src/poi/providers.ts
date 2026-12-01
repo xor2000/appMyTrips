@@ -85,14 +85,18 @@ function geoapifyProvider(base: string, apiKey: string, fetchImpl: typeof fetch)
   };
 }
 
-/** Fournisseurs dans l'ordre d'essai : instances Overpass, puis Geoapify si une clé est configurée. */
-export function poiProviders(env: Bindings, fetchImpl: typeof fetch): PoiProvider[] {
-  const overpassUrls = env.OVERPASS_URLS
+/** Instances Overpass configurées (`OVERPASS_URLS`), sinon les instances publiques par défaut. */
+export function overpassUrls(env: Pick<Bindings, 'OVERPASS_URLS'>): string[] {
+  return env.OVERPASS_URLS
     ? env.OVERPASS_URLS.split(',')
         .map((s) => s.trim())
         .filter(Boolean)
     : DEFAULT_OVERPASS_URLS;
-  const providers = overpassUrls.map((url) => overpassProvider(url, fetchImpl));
+}
+
+/** Fournisseurs dans l'ordre d'essai : instances Overpass, puis Geoapify si une clé est configurée. */
+export function poiProviders(env: Bindings, fetchImpl: typeof fetch): PoiProvider[] {
+  const providers = overpassUrls(env).map((url) => overpassProvider(url, fetchImpl));
   if (env.GEOAPIFY_API_KEY) {
     providers.push(
       geoapifyProvider(env.GEOAPIFY_URL ?? DEFAULT_GEOAPIFY_URL, env.GEOAPIFY_API_KEY, fetchImpl),

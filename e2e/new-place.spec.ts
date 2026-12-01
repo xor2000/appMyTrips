@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { clickMapAt, type MapTestWindow } from './map-helpers';
-import { addPlaceViaMap, chooseMockPlaceByCoords } from './place-helpers';
+import { addPlaceViaMap, chooseMockPlaceByCoords, showTab } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -92,6 +92,7 @@ test('coordonnées GPS saisies : lieu situé, rangé dans les idées', async ({ 
   await expect(form.getByLabel('Nom du lieu')).toHaveValue('Lieu sur la carte');
   await expect(form.getByLabel('Latitude')).toHaveValue('48.850000');
   await expect(form.getByLabel('Longitude')).toHaveValue('2.300000');
+  await showTab(form, 'Organisation');
   await form.getByLabel(/^Jour/).selectOption({ label: 'Idées (pas encore placé)' });
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(ideas(page).getByTestId('step-card')).toContainText(['Lieu sur la carte']);
@@ -138,6 +139,7 @@ test('catégorie « Séjour » : un séjour de 2 nuits, en fin de J1, dans J2 et
   await chooseMockPlaceByCoords(dialog, 'Hôtel des Arts');
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await form.getByText('Séjour', { exact: true }).click();
+  await showTab(form, 'Organisation');
   await expect(form.getByLabel('Arrivée le')).toHaveValue('2026-07-10');
   await form.getByLabel('Départ le').fill('2026-07-12');
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
@@ -161,6 +163,7 @@ test('marqueur « H » d’un hébergement : popup avec nom et dates, « Modifie
   );
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await form.getByText('Séjour', { exact: true }).click();
+  await showTab(form, 'Organisation');
   await form.getByLabel('Départ le').fill('2026-07-12');
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
   await expect(timeline(page).getByTestId('stay-card')).toHaveCount(1);
@@ -173,8 +176,34 @@ test('marqueur « H » d’un hébergement : popup avec nom et dates, « Modifie
   await expect(popup).toContainText('Hôtel des Arts');
   await expect(popup).toContainText('Arrivée 10 juillet 2026 · 17:00');
   await expect(popup).toContainText('Départ 12 juillet 2026 · 10:00');
+  await expect(popup.locator('.actions button')).toHaveText([
+    'Modifier',
+    'Supprimer',
+    'Informations',
+  ]);
   await popup.getByRole('button', { name: 'Modifier' }).click();
-  await expect(page.getByRole('dialog', { name: 'Modifier le séjour' })).toBeVisible();
+  const stayDialog = page.getByRole('dialog', { name: 'Modifier le séjour' });
+  await expect(stayDialog).toBeVisible();
+  await stayDialog.getByRole('button', { name: 'Fermer la fenêtre' }).click();
+
+  // Fiche « Informations » de l'hébergement : dates du séjour dans les infos pratiques.
+  await page.locator('.map-marker', { hasText: 'H' }).click();
+  await popup.getByRole('button', { name: 'Informations' }).click();
+  const info = page.getByRole('dialog', { name: 'Hôtel des Arts' });
+  await info.getByRole('tab', { name: 'Infos pratiques' }).click();
+  await expect(info.getByRole('tabpanel', { name: 'Infos pratiques' })).toContainText(
+    'Départ 12 juillet 2026 · 10:00',
+  );
+  await info.getByRole('button', { name: 'Fermer', exact: true }).click();
+
+  // Suppression depuis l'info-bulle, après confirmation.
+  await page.locator('.map-marker', { hasText: 'H' }).click();
+  await popup.getByRole('button', { name: 'Supprimer' }).click();
+  await page
+    .getByRole('alertdialog', { name: 'Supprimer l’hébergement ?' })
+    .getByRole('button', { name: 'Supprimer' })
+    .click();
+  await expect(page.locator('.map-marker', { hasText: 'H' })).toHaveCount(0);
 });
 
 test('catégorie « Randonnée » : GPX importé dès la création', async ({ page }) => {

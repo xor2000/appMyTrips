@@ -26,6 +26,11 @@ const ABOUT: About = {
     },
     { title: 'Tour métallique', distanceM: 1200, url: 'https://fr.wikipedia.org/wiki/Tour' },
   ],
+  description: null,
+  website: null,
+  photos: [],
+  practical: null,
+  guide: null,
 };
 
 describe('PlaceAbout', () => {

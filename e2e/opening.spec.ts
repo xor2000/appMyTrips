@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addPlaceViaMap } from './place-helpers';
+import { addPlaceViaMap, showTab } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -45,6 +45,7 @@ test('lieu fermé ce jour : pastille, compteur, déplacement vers un jour ouvert
     .click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await showTab(editor, 'Organisation');
   await editor.getByLabel('Horaires d’ouverture').fill('Sa-Su 10:00-18:00');
   await expect(editor.getByTestId('opening-check')).toHaveText('Fermé ce jour-là.');
   await editor.getByRole('button', { name: 'Enregistrer' }).click();

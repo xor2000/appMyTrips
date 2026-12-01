@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addPlaceViaMap } from './place-helpers';
+import { addPlaceViaMap, showTab } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -80,6 +80,7 @@ test('une heure fixe en conflit : « Réorganiser », appliquer, puis Ctrl+Z', a
     .click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await showTab(editor, 'Organisation');
   await editor.getByLabel('Heure fixe').check();
   await editor.getByLabel('Heure', { exact: true }).fill('10:00');
   await editor.getByRole('button', { name: 'Enregistrer' }).click();
@@ -112,6 +113,7 @@ test('journée trop longue : bandeau de dépassement', async ({ page }) => {
     .click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await showTab(editor, 'Organisation');
   await editor.getByLabel('Durée sur place (min)').fill('900');
   await editor.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(card(page, 'Musée du Louvre')).toContainText('08:00 → 23:00');

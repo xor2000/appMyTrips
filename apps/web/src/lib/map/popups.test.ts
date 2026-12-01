@@ -13,7 +13,7 @@ import {
 const labels = (c: { actions: { label: string }[] }) => c.actions.map((a) => a.label);
 
 describe('stepPopupContent (comme buildPoiPopup de la référence)', () => {
-  const handlers = { edit: vi.fn(), remove: vi.fn() };
+  const handlers = { edit: vi.fn(), remove: vi.fn(), info: vi.fn() };
 
   it('étape d’un jour : « type · jour », nom, notes, couleur, Modifier et Supprimer', () => {
     const c = stepPopupContent(
@@ -34,11 +34,15 @@ describe('stepPopupContent (comme buildPoiPopup de la référence)', () => {
       meta: [],
       chip: null,
     });
-    expect(labels(c)).toEqual(['Modifier', 'Supprimer']);
+    expect(labels(c)).toEqual(['Modifier', 'Supprimer', 'Informations']);
+    expect(c.actions.map((a) => a.icon)).toEqual(['edit', 'trash', 'info']);
+    expect(c.actions.map((a) => a.tone)).toEqual([undefined, 'danger', 'soft']);
     c.actions[0]!.run();
     expect(handlers.edit).toHaveBeenCalledWith('s1');
     c.actions[1]!.run();
     expect(handlers.remove).toHaveBeenCalledWith('s1');
+    c.actions[2]!.run();
+    expect(handlers.info).toHaveBeenCalledWith('s1');
   });
 
   it('idée : « Idée » ; sans type : « Lieu » et couleur neutre ; jour inconnu : type seul', () => {
@@ -60,8 +64,8 @@ describe('stepPopupContent (comme buildPoiPopup de la référence)', () => {
     expect(stepPopupContent(makeStep(), days, true, handlers).photo).toBeUndefined();
   });
 
-  it('lecture seule : aucune action', () => {
-    expect(stepPopupContent(makeStep(), days, false, handlers).actions).toEqual([]);
+  it('lecture seule : seulement « Informations »', () => {
+    expect(labels(stepPopupContent(makeStep(), days, false, handlers))).toEqual(['Informations']);
   });
 });
 
@@ -107,16 +111,16 @@ describe('legPopupContent (comme buildRoutePopup de la référence)', () => {
 });
 
 describe('poiPopupContent (comme buildDiscoverPopup de la référence)', () => {
-  const handlers = { addToDay: vi.fn(), addToIdeas: vi.fn(), remove: vi.fn() };
+  const handlers = {
+    add: vi.fn(),
+    addToIdeas: vi.fn(),
+    edit: vi.fn(),
+    remove: vi.fn(),
+    info: vi.fn(),
+  };
 
-  it('pas encore ajouté : type et icône, nom, adresse, source à part, Ajouter au jour et aux idées', () => {
-    const c = poiPopupContent(
-      makePoi({ address: '107 rue de Rivoli' }),
-      false,
-      'J2',
-      true,
-      handlers,
-    );
+  it('pas encore ajouté : type et icône, nom, adresse, source ; Ajouter…, Aux idées, Informations', () => {
+    const c = poiPopupContent(makePoi({ address: '107 rue de Rivoli' }), false, true, handlers);
     expect(c).toMatchObject({
       kind: 'poi',
       category: 'Musée',
@@ -127,39 +131,44 @@ describe('poiPopupContent (comme buildDiscoverPopup de la référence)', () => {
       color: '--type-museum',
       chip: null,
     });
-    expect(labels(c)).toEqual(['Ajouter à J2', 'Ajouter aux idées']);
-    expect(c.actions.map((a) => a.primary ?? false)).toEqual([true, false]);
+    expect(labels(c)).toEqual(['Ajouter…', 'Aux idées', 'Informations']);
+    expect(c.actions.map((a) => a.icon)).toEqual(['plus', 'ideas', 'info']);
+    expect(c.actions.map((a) => a.tone)).toEqual(['primary', undefined, 'soft']);
     c.actions[0]!.run();
-    expect(handlers.addToDay).toHaveBeenCalled();
+    expect(handlers.add).toHaveBeenCalled();
     c.actions[1]!.run();
     expect(handlers.addToIdeas).toHaveBeenCalled();
+    c.actions[2]!.run();
+    expect(handlers.info).toHaveBeenCalled();
   });
 
-  it('vue d’ensemble (sans jour) : seulement « Ajouter aux idées », en principal', () => {
-    const c = poiPopupContent(makePoi(), false, null, true, handlers);
-    expect(labels(c)).toEqual(['Ajouter aux idées']);
-    expect(c.actions[0]!.primary).toBe(true);
-  });
-
-  it('déjà ajouté : pastille cochée « Déjà ajouté » et « Supprimer »', () => {
-    const c = poiPopupContent(makePoi(), true, 'J2', true, handlers);
+  it('déjà ajouté : pastille « Déjà ajouté », Modifier, Supprimer et Informations', () => {
+    const c = poiPopupContent(makePoi(), true, true, handlers);
     expect(c.chip).toEqual({ label: 'Déjà ajouté', check: true });
-    expect(labels(c)).toEqual(['Supprimer']);
+    expect(labels(c)).toEqual(['Modifier', 'Supprimer', 'Informations']);
     c.actions[0]!.run();
+    expect(handlers.edit).toHaveBeenCalled();
+    c.actions[1]!.run();
     expect(handlers.remove).toHaveBeenCalled();
   });
 
-  it('source Geoapify ; lecture seule : pastille gardée, aucune action', () => {
-    const c = poiPopupContent(makePoi({ source: 'geoapify' }), true, 'J2', false, handlers);
+  it('source Geoapify ; lecture seule : pastille gardée, seulement « Informations »', () => {
+    const c = poiPopupContent(makePoi({ source: 'geoapify' }), true, false, handlers);
     expect(c.category).toBe('Musée');
     expect(c.source).toBe('Geoapify · OpenStreetMap');
     expect(c.chip?.label).toBe('Déjà ajouté');
-    expect(c.actions).toEqual([]);
+    expect(labels(c)).toEqual(['Informations']);
   });
 });
 
 describe('clic droit sur la carte : lieu trouvé par Photon', () => {
-  const handlers = { addToDay: vi.fn(), addToIdeas: vi.fn(), remove: vi.fn() };
+  const handlers = {
+    add: vi.fn(),
+    addToIdeas: vi.fn(),
+    edit: vi.fn(),
+    remove: vi.fn(),
+    info: vi.fn(),
+  };
   const click = { lat: 48.8601, lng: 2.3372 };
   const school = {
     name: 'École élémentaire',
@@ -184,8 +193,8 @@ describe('clic droit sur la carte : lieu trouvé par Photon', () => {
     });
   });
 
-  it('popup comme un lieu découvert : catégorie, nom, adresse, Ajouter au jour et aux idées', () => {
-    const c = placePopupContent(placeAtPoint(school, click), false, 'J1', true, handlers);
+  it('même info-bulle qu’un lieu découvert : Ajouter…, Aux idées, Informations', () => {
+    const c = placePopupContent(placeAtPoint(school, click), false, true, handlers);
     expect(c).toMatchObject({
       kind: 'poi',
       category: 'Musée',
@@ -196,26 +205,25 @@ describe('clic droit sur la carte : lieu trouvé par Photon', () => {
       color: '--type-museum',
       chip: null,
     });
-    expect(labels(c)).toEqual(['Ajouter à J1', 'Ajouter aux idées']);
+    expect(labels(c)).toEqual(['Ajouter…', 'Aux idées', 'Informations']);
     c.actions[0]!.run();
-    expect(handlers.addToDay).toHaveBeenCalled();
+    expect(handlers.add).toHaveBeenCalled();
     c.actions[1]!.run();
     expect(handlers.addToIdeas).toHaveBeenCalled();
   });
 
   it('point sans lieu : pas de mention OpenStreetMap', () => {
-    const c = placePopupContent(placeAtPoint(null, click), false, null, true, handlers);
+    const c = placePopupContent(placeAtPoint(null, click), false, true, handlers);
     expect(c.category).toBe('Autre');
     expect(c.icon).toBe('other');
     expect(c.source).toBeUndefined();
     expect(c.title).toBe('Point sur la carte');
-    expect(labels(c)).toEqual(['Ajouter aux idées']);
   });
 
-  it('déjà ajouté : pastille « Déjà ajouté » et « Supprimer »', () => {
-    const c = placePopupContent(placeAtPoint(school, click), true, 'J1', true, handlers);
+  it('déjà ajouté : pastille « Déjà ajouté », Modifier, Supprimer et Informations', () => {
+    const c = placePopupContent(placeAtPoint(school, click), true, true, handlers);
     expect(c.chip).toEqual({ label: 'Déjà ajouté', check: true });
-    expect(labels(c)).toEqual(['Supprimer']);
+    expect(labels(c)).toEqual(['Modifier', 'Supprimer', 'Informations']);
   });
 });
 
@@ -252,12 +260,14 @@ describe('zonePopupContent (comme la fiche d’un polygone de My Maps)', () => {
 });
 
 describe('stayPopupContent (marqueur « H » d’un hébergement)', () => {
-  it('« Hébergement », nom, adresse, dates d’arrivée et de départ, notes, Modifier', () => {
-    const edit = vi.fn();
+  const handlers = () => ({ edit: vi.fn(), remove: vi.fn(), info: vi.fn() });
+
+  it('« Hébergement », nom, adresse, dates, notes ; Modifier, Supprimer et Informations', () => {
+    const h = handlers();
     const c = stayPopupContent(
       makeStay({ address: 'Les Contamines', notes: 'Clé chez le voisin' }),
       true,
-      { edit },
+      h,
     );
     expect(c).toMatchObject({
       kind: 'stay',
@@ -270,12 +280,16 @@ describe('stayPopupContent (marqueur « H » d’un hébergement)', () => {
       meta: ['Arrivée 10 juillet 2026 · 17:00', 'Départ 12 juillet 2026 · 10:00'],
       chip: null,
     });
-    expect(labels(c)).toEqual(['Modifier']);
+    expect(labels(c)).toEqual(['Modifier', 'Supprimer', 'Informations']);
     c.actions[0]!.run();
-    expect(edit).toHaveBeenCalledWith('h1');
+    expect(h.edit).toHaveBeenCalledWith('h1');
+    c.actions[1]!.run();
+    expect(h.remove).toHaveBeenCalledWith('h1');
+    c.actions[2]!.run();
+    expect(h.info).toHaveBeenCalledWith('h1');
   });
 
-  it('lecture seule : aucune action', () => {
-    expect(stayPopupContent(makeStay(), false, { edit: vi.fn() }).actions).toEqual([]);
+  it('lecture seule : seulement « Informations »', () => {
+    expect(labels(stayPopupContent(makeStay(), false, handlers()))).toEqual(['Informations']);
   });
 });

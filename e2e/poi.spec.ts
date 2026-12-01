@@ -269,12 +269,21 @@ test('popup d’un lieu découvert : type, source, Ajouter, puis « Déjà ajout
     .first()
     .click();
   const popup = page.getByTestId('poi-popup');
-  // Catégorie seule en couleur, icône à gauche du nom, source en petit sous l'adresse.
+  // Catégorie seule en couleur, icône en tuile à gauche, source en petit sous l'adresse.
   await expect(popup.locator('.cat')).toHaveText('Musée');
-  await expect(popup.getByRole('heading', { level: 4 }).locator('.type-icon svg')).toBeVisible();
+  await expect(popup.locator('.head > .type-icon svg')).toBeVisible();
   await expect(popup.locator('.source')).toHaveText('OpenStreetMap');
-  await expect(popup.getByRole('button', { name: 'Ajouter aux idées' })).toBeVisible();
-  await popup.getByRole('button', { name: 'Ajouter à J1' }).click();
+  // Trois actions : Ajouter…, Aux idées, Informations.
+  await expect(popup.locator('.actions button')).toHaveText([
+    'Ajouter…',
+    'Aux idées',
+    'Informations',
+  ]);
+  await popup.getByRole('button', { name: 'Ajouter…' }).click();
+  const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
+  await expect(form.getByLabel('Nom du lieu')).toHaveValue('Musée des Arts décoratifs');
+  await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(form).toHaveCount(0);
   await expect(item).toContainText('Déjà ajouté');
 
   await item
@@ -282,7 +291,11 @@ test('popup d’un lieu découvert : type, source, Ajouter, puis « Déjà ajout
     .first()
     .click();
   await expect(popup).toContainText('Déjà ajouté');
-  await expect(popup.getByRole('button', { name: /^Ajouter/ })).toHaveCount(0);
+  await expect(popup.locator('.actions button')).toHaveText([
+    'Modifier',
+    'Supprimer',
+    'Informations',
+  ]);
   await popup.getByRole('button', { name: 'Supprimer' }).click();
   await page
     .getByRole('alertdialog', { name: 'Supprimer l’étape ?' })
@@ -381,7 +394,7 @@ test('fond OSM France : clic sur un lieu dessiné par le fond, popup et ajout au
   await expect(popup.locator('.cat')).toHaveText('Musée');
   await expect(popup.locator('.source')).toHaveText('OpenStreetMap');
   await expect(popup).toContainText('107 Rue de Rivoli, Paris');
-  await expect(popup.getByRole('button', { name: 'Ajouter à J1' })).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Ajouter…' })).toBeVisible();
   expect(poiRequests).toHaveLength(1);
 
   // Un autre lieu de la même zone : pas de nouvelle requête.
@@ -394,7 +407,7 @@ test('fond OSM France : clic sur un lieu dessiné par le fond, popup et ajout au
   await expect(popup).toHaveCount(0);
 
   await clickMapAt(page, [2.333, 48.863]);
-  await popup.getByRole('button', { name: 'Ajouter aux idées' }).click();
+  await popup.getByRole('button', { name: 'Aux idées' }).click();
   const ideas = page.getByRole('region', { name: 'Idées' });
   await expect(
     ideas.getByTestId('step-card').filter({ hasText: 'Musée des Arts décoratifs' }),

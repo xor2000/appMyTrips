@@ -17,6 +17,24 @@ export interface PlaceWeather {
   aqiLabel: string | null;
 }
 
+/** Prévision d'un jour (onglet Météo de la fiche « Informations »). */
+export interface DayForecast {
+  date: string;
+  /** Code météo WMO. */
+  code: number;
+  label: string;
+  tMax: number;
+  tMin: number;
+  rainChance: number | null;
+}
+
+/** Prévisions des jours à venir et qualité de l'air actuelle d'un lieu. */
+export interface PlaceForecast {
+  days: DayForecast[];
+  aqi: number | null;
+  aqiLabel: string | null;
+}
+
 /** Jours de prévision proposés par Open-Meteo. */
 const FORECAST_DAYS = 16;
 /** Durée de vie d'une réponse mémorisée. */
@@ -122,3 +140,70 @@ export function createWeatherLoader(
 
 /** Chargeur partagé de l'application. */
 export const loadPlaceWeather = createWeatherLoader();
+
+/** Jours complets d'une réponse `daily` (un jour incomplet est ignoré). */
+function forecastDays(forecast: Forecast | null): DayForecast[] {
+  const daily = forecast?.daily;
+  const days: DayForecast[] = [];
+  for (const [i, date] of (daily?.time ?? []).entries()) {
+    const code = daily?.weather_code?.[i];
+    const max = daily?.temperature_2m_max?.[i];
+    const min = daily?.temperature_2m_min?.[i];
+    if (typeof code !== 'number' || typeof max !== 'number' || typeof min !== 'number') continue;
+    days.push({
+      date,
+      code,
+      label: weatherLabel(code),
+      tMax: Math.round(max),
+      tMin: Math.round(min),
+      rainChance: daily?.precipitation_probability_max?.[i] ?? null,
+    });
+  }
+  return days;
+}
+
+/**
+ * Chargeur des prévisions sur 16 jours (onglet Météo de la fiche), mémorisé une heure par point
+ * (arrondi à 0,01°) ; null si le service ne répond pas (oublié, pour réessayer).
+ */
+export function createForecastLoader(
+  fetcher: typeof fetch = fetch,
+  now: () => Date = () => new Date(),
+) {
+  const cache = new Map<string, { at: number; value: Promise<PlaceForecast | null> }>();
+
+  async function load(lat: number, lng: number): Promise<PlaceForecast | null> {
+    const point = `latitude=${lat.toFixed(2)}&longitude=${lng.toFixed(2)}`;
+    const [forecast, air] = await Promise.all([
+      fetcher(
+        `https://api.open-meteo.com/v1/forecast?${point}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=${FORECAST_DAYS}`,
+      )
+        .then((r) => (r.ok ? (r.json() as Promise<Forecast>) : null))
+        .catch(() => null),
+      fetcher(`https://air-quality-api.open-meteo.com/v1/air-quality?${point}&current=european_aqi`)
+        .then((r) => (r.ok ? (r.json() as Promise<{ current?: { european_aqi?: number } }>) : null))
+        .catch(() => null),
+    ]);
+    const days = forecastDays(forecast);
+    if (days.length === 0) return null;
+    const aqi = air?.current?.european_aqi;
+    return {
+      days,
+      aqi: typeof aqi === 'number' ? Math.round(aqi) : null,
+      aqiLabel: typeof aqi === 'number' ? aqiLabel(aqi) : null,
+    };
+  }
+
+  return (lat: number, lng: number): Promise<PlaceForecast | null> => {
+    const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+    const hit = cache.get(key);
+    if (hit && now().getTime() - hit.at < CACHE_MS) return hit.value;
+    const value = load(lat, lng);
+    cache.set(key, { at: now().getTime(), value });
+    value.then((v) => v ?? cache.delete(key)).catch(() => cache.delete(key));
+    return value;
+  };
+}
+
+/** Chargeur partagé des prévisions. */
+export const loadPlaceForecast = createForecastLoader();

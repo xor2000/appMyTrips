@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOpening, isOpenOnDate, parseOpeningHours } from './opening';
+import { checkOpening, isOpenOnDate, openingWeekLines, parseOpeningHours } from './opening';
 
 const t = (time: string, dayOffset = 0) => ({ time, dayOffset });
 // 2026-04-13 est un lundi.
@@ -180,5 +180,30 @@ describe('checkOpening', () => {
       kind: 'closes_early',
       at: '02:00',
     });
+  });
+});
+
+describe('openingWeekLines', () => {
+  it('plages de chaque jour, « Fermé » sans plage', () => {
+    expect(openingWeekLines('Mo-Fr 09:00-12:00,14:00-18:00; Sa 10:00-13:00')).toEqual([
+      '09:00–12:00, 14:00–18:00',
+      '09:00–12:00, 14:00–18:00',
+      '09:00–12:00, 14:00–18:00',
+      '09:00–12:00, 14:00–18:00',
+      '09:00–12:00, 14:00–18:00',
+      '10:00–13:00',
+      'Fermé',
+    ]);
+  });
+
+  it('24/7, fin après minuit et plages contiguës regroupées', () => {
+    expect(openingWeekLines('24/7')?.[0]).toBe('24 h/24');
+    expect(openingWeekLines('Fr 20:00-02:00')?.[4]).toBe('20:00–02:00');
+    expect(openingWeekLines('Mo 09:00-12:00,12:00-18:00')?.[0]).toBe('09:00–18:00');
+  });
+
+  it('format non compris ou absent : null', () => {
+    expect(openingWeekLines('Jan-Mar 10:00-17:00')).toBeNull();
+    expect(openingWeekLines(null)).toBeNull();
   });
 });

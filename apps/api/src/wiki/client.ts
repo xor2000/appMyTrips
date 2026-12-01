@@ -1,10 +1,16 @@
 import {
+  commonsCategoryTitle,
+  commonsFileTitle,
   httpUrlOrNull,
+  parseCommonsImages,
   parseGeosearch,
   parseWikidataEntity,
   parseWikidataLabels,
+  parseWikivoyageGuides,
   wikipediaArticleUrl,
   type NearbyArticle,
+  type PlacePhoto,
+  type WikiGuide,
   type WikiArticle,
   type WikidataEntity,
   type WikiSummary,
@@ -15,6 +21,13 @@ import { USER_AGENT } from '../poi/providers';
 const DEFAULT_WIKIPEDIA_URL = 'https://{lang}.wikipedia.org';
 const DEFAULT_WIKIDATA_URL = 'https://www.wikidata.org';
 const DEFAULT_SPARQL_URL = 'https://query.wikidata.org/sparql';
+const DEFAULT_COMMONS_URL = 'https://commons.wikimedia.org';
+/** Images Commons d'un lieu, au plus. */
+const MAX_PHOTOS = 12;
+/** Largeur des vignettes demandées à Commons (px). */
+const THUMB_WIDTH = 480;
+/** Délai de Commons : un complément, qui ne doit pas retarder la fiche. */
+const COMMONS_TIMEOUT_MS = 5000;
 /** Délai d'une requête SPARQL (le service coupe lui-même à 60 s). */
 const SPARQL_TIMEOUT_MS = 25_000;
 const HEADERS = { 'user-agent': USER_AGENT, accept: 'application/json' };
@@ -29,11 +42,13 @@ export class WikiClient {
   private readonly wikipedia: string;
   private readonly wikidata: string;
   private readonly sparqlUrl: string;
+  private readonly commons: string;
 
   constructor(
     private readonly fetchImpl: typeof fetch,
-    env: Pick<Bindings, 'WIKIPEDIA_URL' | 'WIKIDATA_URL' | 'WIKIDATA_SPARQL_URL'>,
+    env: Pick<Bindings, 'WIKIPEDIA_URL' | 'WIKIDATA_URL' | 'WIKIDATA_SPARQL_URL' | 'COMMONS_URL'>,
   ) {
+    this.commons = (env.COMMONS_URL ?? DEFAULT_COMMONS_URL).replace(/\/+$/, '');
     this.wikipedia = (env.WIKIPEDIA_URL ?? DEFAULT_WIKIPEDIA_URL).replace(/\/+$/, '');
     this.wikidata = (env.WIKIDATA_URL ?? DEFAULT_WIKIDATA_URL).replace(/\/+$/, '');
     this.sparqlUrl = (env.WIKIDATA_SPARQL_URL ?? DEFAULT_SPARQL_URL).replace(/\/+$/, '');
@@ -54,8 +69,11 @@ export class WikiClient {
     return this.wikipedia.replace('{lang}', lang);
   }
 
-  private async getJson(url: string): Promise<unknown> {
-    const res = await this.fetchImpl(url, { headers: HEADERS });
+  private async getJson(url: string, timeoutMs?: number): Promise<unknown> {
+    const res = await this.fetchImpl(url, {
+      headers: HEADERS,
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
     if (!res.ok) throw new Error(`Wikimedia ${res.status}`);
     return res.json();
   }
@@ -73,24 +91,64 @@ export class WikiClient {
       await this.wikidataApi({
         action: 'wbgetentities',
         ...target,
-        props: 'sitelinks|claims',
-        sitefilter: 'frwiki|enwiki',
+        props: 'sitelinks|claims|descriptions',
+        sitefilter: 'frwiki|enwiki|frwikivoyage|enwikivoyage',
+        languages: 'fr|en',
       }),
     );
   }
 
-  /** Libellés (français, sinon anglais) d'au plus 50 entités. */
-  async labels(ids: string[]): Promise<Record<string, string>> {
+  /** Libellés (français, sinon anglais) et guides Wikivoyage d'au plus 50 entités, en un appel. */
+  async labels(
+    ids: string[],
+  ): Promise<{ labels: Record<string, string>; guides: Record<string, WikiGuide> }> {
     const unique = [...new Set(ids)].slice(0, 50);
-    if (unique.length === 0) return {};
-    return parseWikidataLabels(
-      await this.wikidataApi({
-        action: 'wbgetentities',
-        ids: unique.join('|'),
-        props: 'labels',
-        languages: 'fr|en',
-      }),
+    if (unique.length === 0) return { labels: {}, guides: {} };
+    const body = await this.wikidataApi({
+      action: 'wbgetentities',
+      ids: unique.join('|'),
+      props: 'labels|sitelinks',
+      languages: 'fr|en',
+      sitefilter: 'frwikivoyage|enwikivoyage',
+    });
+    return { labels: parseWikidataLabels(body), guides: parseWikivoyageGuides(body) };
+  }
+
+  private async commonsQuery(params: Record<string, string>): Promise<PlacePhoto[]> {
+    const query = new URLSearchParams({
+      action: 'query',
+      format: 'json',
+      prop: 'imageinfo',
+      iiprop: 'url|mime|size|extmetadata',
+      iiurlwidth: String(THUMB_WIDTH),
+      iiextmetadatafilter: 'Artist|LicenseShortName',
+      ...params,
+    }).toString();
+    return parseCommonsImages(
+      await this.getJson(`${this.commons}/w/api.php?${query}`, COMMONS_TIMEOUT_MS),
     );
+  }
+
+  /**
+   * Images Commons du lieu : son image principale (P18) d'abord, puis celles de sa catégorie
+   * (P373), sans doublon. Jamais une recherche par mots-clés ou par position.
+   */
+  async photos(imageFile: string | null, category: string | null): Promise<PlacePhoto[]> {
+    const file = imageFile ? commonsFileTitle(imageFile) : null;
+    const cat = category ? commonsCategoryTitle(category) : null;
+    const [main, members] = await Promise.all([
+      file ? this.commonsQuery({ titles: file }) : [],
+      cat
+        ? this.commonsQuery({
+            generator: 'categorymembers',
+            gcmtitle: cat,
+            gcmtype: 'file',
+            gcmlimit: String(MAX_PHOTOS),
+          })
+        : [],
+    ]);
+    const seen = new Set(main.map((p) => p.title));
+    return [...main, ...members.filter((p) => !seen.has(p.title))].slice(0, MAX_PHOTOS);
   }
 
   /** Résumé de l'article (API REST) ; null si l'article n'existe pas. */

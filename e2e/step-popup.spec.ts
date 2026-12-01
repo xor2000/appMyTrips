@@ -242,11 +242,15 @@ test('clic droit sur la carte : popup du lieu trouvé par Photon, ajout au jour'
   await expect(popup.locator('.cat')).toHaveText('Autre');
   await expect(popup.locator('.source')).toHaveText('OpenStreetMap');
   await expect(popup).toContainText('Paris, France');
-  await expect(popup.getByRole('button', { name: 'Ajouter aux idées' })).toBeVisible();
+  await expect(popup.getByRole('button', { name: 'Aux idées' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ajouter ici' })).toHaveCount(0);
 
-  await popup.getByRole('button', { name: 'Ajouter à J1' }).click();
+  await popup.getByRole('button', { name: 'Ajouter…' }).click();
   await expect(popup).toHaveCount(0);
+  const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
+  await expect(form.getByLabel('Nom du lieu')).toHaveValue('Lieu sur la carte');
+  await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(form).toHaveCount(0);
   await expect(
     page
       .getByTestId('day-timeline')
@@ -258,4 +262,19 @@ test('clic droit sur la carte : popup du lieu trouvé par Photon, ajout au jour'
   await clickMapAt(page, [2.3315, 48.8592], { button: 'right' });
   await expect(popup).toContainText('Déjà ajouté');
   await expect(popup.getByRole('button', { name: 'Supprimer' })).toBeVisible();
+});
+
+test('info-bulle au-dessus des marqueurs, même mis en évidence', async ({ page }) => {
+  await tripWithTwoPlaces(page);
+  await page.locator('.map-marker', { hasText: '1' }).click();
+  const popup = page.locator('.map-popup');
+  await expect(popup).toBeVisible();
+  const z = await page.evaluate(() => {
+    const popupZ = Number(getComputedStyle(document.querySelector('.map-popup')!).zIndex);
+    const markers = [...document.querySelectorAll('.map-marker')].map(
+      (m) => Number(getComputedStyle(m).zIndex) || 0,
+    );
+    return { popupZ, markerZ: Math.max(...markers, 2) };
+  });
+  expect(z.popupZ).toBeGreaterThan(z.markerZ);
 });

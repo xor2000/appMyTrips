@@ -15,7 +15,6 @@
     defaultDuration,
     type Day,
     type LocalTime,
-    type PlaceAbout as About,
     type GpxData,
     type Step,
     type StepPatch,
@@ -32,8 +31,8 @@
   import { STEP_ICONS } from '#lib/steps/icons.ts';
   import ElevationProfile from '../gpx/ElevationProfile.svelte';
   import Modal from '../Modal.svelte';
-  import PlaceAbout from '../wiki/PlaceAbout.svelte';
-  import type { AboutQuery } from '#lib/api.ts';
+  import TabPanel from '../tabs/TabPanel.svelte';
+  import Tabs from '../tabs/Tabs.svelte';
 
   interface Props {
     /** Étape modifiée ; en création, brouillon tiré du lieu choisi (sans identifiant). */
@@ -66,8 +65,6 @@
     onRemovePhoto?: () => Promise<void>;
     /** Visite planifiée (date du jour et horaires calculés) : vérification des horaires d'ouverture. */
     visit?: { date: string; start: LocalTime; end: LocalTime } | null;
-    /** « À propos » (Wikipédia, Wikidata) ; absent : pas de section (hors ligne). */
-    loadAbout?: (query: AboutQuery) => Promise<About>;
   }
 
   let {
@@ -87,22 +84,27 @@
     onUploadPhoto,
     onRemovePhoto,
     visit = null,
-    loadAbout,
   }: Props = $props();
 
-  /** « À propos » : entité Wikidata du lieu, sinon recherche par son nom et sa position. */
-  const aboutQuery = untrack((): AboutQuery | null => {
-    if (step.kind === 'group') return null;
-    if (step.wikidata) return { ref: step.wikidata };
-    return step.lat !== null && step.lng !== null
-      ? { name: step.name, lat: step.lat, lng: step.lng }
-      : null;
-  });
-  /** Section repliée à l'ouverture : rien n'est chargé avant de la déplier. */
-  let aboutOpen = $state(false);
-
-  /** Préfixe des identifiants des titres de sections. */
+  /** Préfixe des identifiants des titres de sections et des onglets. */
   const uid = Math.random().toString(36).slice(2);
+
+  type Tab = 'lieu' | 'orga';
+  /** Onglet affiché : le lieu (nom, catégorie, notes, photo) ou son organisation. */
+  let tab = $state<Tab>('lieu');
+  /** Onglet du champ en erreur (pastille), jusqu'au prochain envoi. */
+  let errorTab = $state<Tab | null>(null);
+  const tabs = $derived([
+    { id: 'lieu', label: 'Le lieu', error: errorTab === 'lieu' },
+    { id: 'orga', label: 'Organisation', error: errorTab === 'orga' },
+  ]);
+
+  /** Erreur de saisie : message, et l'onglet du champ en cause est affiché. */
+  function fail(message: string, where: Tab) {
+    error = message;
+    errorTab = where;
+    tab = where;
+  }
 
   // Valeurs de départ, lues une seule fois à l'ouverture.
   const start = untrack(() => step);
@@ -240,7 +242,7 @@
     input.value = '';
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      error = 'Choisissez un fichier image (JPEG, PNG, WebP…).';
+      fail('Choisissez un fichier image (JPEG, PNG, WebP…).', 'lieu');
       return;
     }
     if (creating) {
@@ -266,8 +268,9 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault();
+    errorTab = null;
     if (!name.trim()) {
-      error = 'Le nom est obligatoire.';
+      fail('Le nom est obligatoire.', 'lieu');
       return;
     }
     // Le lien n'existe pas pour un séjour (champ masqué) : pas de contrôle.
@@ -276,7 +279,7 @@
       bookingUrl.trim() &&
       !/^https?:\/\/[^\s/?#]+\S*$/i.test(bookingUrl.trim())
     ) {
-      error = 'Le lien de réservation doit commencer par http:// ou https://.';
+      fail('Le lien de réservation doit commencer par http:// ou https://.', 'orga');
       return;
     }
     if (creating) {
@@ -289,11 +292,11 @@
       const la = Number(lat);
       const ln = Number(lng);
       if (String(lat).trim() === '' || !Number.isFinite(la) || la < -90 || la > 90) {
-        error = 'La latitude doit être comprise entre -90 et 90.';
+        fail('La latitude doit être comprise entre -90 et 90.', 'orga');
         return;
       }
       if (String(lng).trim() === '' || !Number.isFinite(ln) || ln < -180 || ln > 180) {
-        error = 'La longitude doit être comprise entre -180 et 180.';
+        fail('La longitude doit être comprise entre -180 et 180.', 'orga');
         return;
       }
       patch.lat = la;
@@ -347,13 +350,13 @@
   async function create() {
     const point = readPoint();
     if (typeof point === 'string') {
-      error = point;
+      fail(point, 'orga');
       return;
     }
     let result: NewPlaceResult;
     if (type === 'stay') {
       if (!checkInDate || !checkOutDate || checkOutDate <= checkInDate) {
-        error = 'Le départ doit être au moins le lendemain de l’arrivée.';
+        fail('Le départ doit être au moins le lendemain de l’arrivée.', 'orga');
         return;
       }
       result = {
@@ -379,6 +382,9 @@
           ...point,
           address: start.address,
           osmRef: start.osmRef,
+          // Lieu venu d'Explorer : son entité Wikidata (fiche « Informations ») est gardée, sauf
+          // s'il est renommé (comme en modification ; un déplacement l'efface côté page).
+          ...(start.wikidata && name.trim() === start.name ? { wikidata: start.wikidata } : {}),
           fixedStart: hasFixed ? fixedStart : null,
           notes,
           bookingRef: orNull(bookingRef),
@@ -411,115 +417,131 @@
   wide
   {onClose}
 >
-  <!-- Maquette A : identité du lieu à gauche, informations regroupées à droite. -->
-  <form id="step-form" class="form two-cols" onsubmit={submit} novalidate>
-    <div class="col identity">
-      {#if !isStay}
-        <!-- Photo du lieu (pas pour un séjour : ce n'est pas une étape). -->
-        <div class="photo" class:empty={!shownPhoto}>
-          {#if shownPhoto}
-            <img src={shownPhoto} alt={name.trim() || 'Lieu'} />
-          {:else}
-            <ImageIcon size={28} aria-hidden="true" />
-          {/if}
-          {#if creating || onUploadPhoto}
-            <div class="photo-actions">
-              <label class="btn btn-soft file">
-                <Camera size={14} aria-hidden="true" />{shownPhoto
-                  ? 'Remplacer la photo'
-                  : 'Ajouter une photo'}
-                <input type="file" accept="image/*" disabled={busy} onchange={choosePhoto} />
-              </label>
-              {#if shownPhoto && (creating || onRemovePhoto)}
-                <button
-                  type="button"
-                  class="btn btn-soft icon-only"
-                  aria-label="Retirer la photo"
-                  title="Retirer la photo"
-                  disabled={busy}
-                  onclick={removePhoto}><Trash2 size={14} aria-hidden="true" /></button
-                >
+  <!-- Deux onglets, comme la fiche « Informations » : le lieu, puis son organisation. Les deux
+       panneaux restent montés : rien n'est perdu en changeant d'onglet. -->
+  <Tabs
+    {tabs}
+    active={tab}
+    label="Sections du lieu"
+    idPrefix={uid}
+    onChange={(t) => (tab = t as Tab)}
+  />
+  <form id="step-form" class="form" onsubmit={submit} novalidate>
+    <TabPanel id="lieu" active={tab} idPrefix={uid}>
+      <div class="lieu" class:no-photo={isStay}>
+        {#if !isStay}
+          <!-- Photo du lieu (pas pour un séjour : ce n'est pas une étape). -->
+          <div class="photo" class:empty={!shownPhoto}>
+            {#if shownPhoto}
+              <img src={shownPhoto} alt={name.trim() || 'Lieu'} />
+            {:else}
+              <ImageIcon size={28} aria-hidden="true" />
+            {/if}
+            {#if creating || onUploadPhoto}
+              <div class="photo-actions">
+                <label class="btn btn-soft file">
+                  <Camera size={14} aria-hidden="true" />{shownPhoto
+                    ? 'Remplacer la photo'
+                    : 'Ajouter une photo'}
+                  <input type="file" accept="image/*" disabled={busy} onchange={choosePhoto} />
+                </label>
+                {#if shownPhoto && (creating || onRemovePhoto)}
+                  <button
+                    type="button"
+                    class="btn btn-soft icon-only"
+                    aria-label="Retirer la photo"
+                    title="Retirer la photo"
+                    disabled={busy}
+                    onclick={removePhoto}><Trash2 size={14} aria-hidden="true" /></button
+                  >
+                {/if}
+              </div>
+            {/if}
+          </div>
+        {/if}
+        <div class="col">
+          <label class="field ref">
+            Nom du lieu
+            <input type="text" bind:value={name} maxlength="200" />
+          </label>
+          <!-- Catégories en grille de boutons icône et libellé (`.cat-grid` de la maquette). -->
+          <fieldset class="field ref">
+            <legend>Catégorie</legend>
+            <div class="cat-grid">
+              {#each STEP_TYPES as t (t)}
+                {@const Icon = STEP_ICONS[t]}
+                <label style={`--c: var(${STEP_TYPE_INFO[t].color})`}>
+                  <input
+                    class="visually-hidden"
+                    type="radio"
+                    name="step-type"
+                    value={t}
+                    bind:group={type}
+                  />
+                  <Icon size={18} aria-hidden="true" />
+                  <span>{STEP_TYPE_INFO[t].label}</span>
+                </label>
+              {/each}
+              {#if creating}
+                <!-- Séjour : hébergement sur plusieurs nuits (crée un séjour, pas une étape). -->
+                <label style="--c: var(--type-hotel)">
+                  <input
+                    class="visually-hidden"
+                    type="radio"
+                    name="step-type"
+                    value="stay"
+                    bind:group={type}
+                  />
+                  <CalendarRange size={18} aria-hidden="true" />
+                  <span>Séjour</span>
+                </label>
               {/if}
             </div>
-          {/if}
-        </div>
-      {/if}
-      <label class="field ref">
-        Nom du lieu
-        <input type="text" bind:value={name} maxlength="200" />
-      </label>
-      {#if start.address}
-        <p class="address">{start.address}</p>
-      {/if}
-      <!-- Catégories en grille de boutons icône et libellé (`.cat-grid` de la maquette). -->
-      <fieldset class="field ref">
-        <legend>Catégorie</legend>
-        <div class="cat-grid">
-          {#each STEP_TYPES as t (t)}
-            {@const Icon = STEP_ICONS[t]}
-            <label style={`--c: var(${STEP_TYPE_INFO[t].color})`}>
-              <input
-                class="visually-hidden"
-                type="radio"
-                name="step-type"
-                value={t}
-                bind:group={type}
-              />
-              <Icon size={18} aria-hidden="true" />
-              <span>{STEP_TYPE_INFO[t].label}</span>
-            </label>
-          {/each}
-          {#if creating}
-            <!-- Séjour : hébergement sur plusieurs nuits (crée un séjour, pas une étape). -->
-            <label style="--c: var(--type-hotel)">
-              <input
-                class="visually-hidden"
-                type="radio"
-                name="step-type"
-                value="stay"
-                bind:group={type}
-              />
-              <CalendarRange size={18} aria-hidden="true" />
-              <span>Séjour</span>
+          </fieldset>
+          {#if !isStay}
+            <!-- Pas de notes pour un séjour : sa fenêtre et sa carte ne les montrent pas. -->
+            <label class="field ref notes">
+              Notes
+              <textarea rows="4" bind:value={notes} maxlength="5000"></textarea>
             </label>
           {/if}
         </div>
-      </fieldset>
-    </div>
+      </div>
+    </TabPanel>
 
-    <div class="col details">
-      {#if isStay}
-        <section class="group" aria-labelledby={`${uid}-stay`}>
-          <h3 id={`${uid}-stay`}>Séjour</h3>
-          <div class="field-row">
+    <TabPanel id="orga" active={tab} idPrefix={uid}>
+      <div class="orga">
+        {#if isStay}
+          <section class="group" aria-labelledby={`${uid}-stay`}>
+            <h3 id={`${uid}-stay`}>Séjour</h3>
+            <div class="field-row">
+              <label class="field ref">
+                Arrivée le
+                <input type="date" bind:value={checkInDate} />
+              </label>
+              <label class="field ref">
+                Arrivée à
+                <input type="time" bind:value={checkInTime} />
+              </label>
+            </div>
+            <div class="field-row">
+              <label class="field ref">
+                Départ le
+                <input type="date" bind:value={checkOutDate} min={checkInDate} />
+              </label>
+              <label class="field ref">
+                Départ à
+                <input type="time" bind:value={checkOutTime} />
+              </label>
+            </div>
             <label class="field ref">
-              Arrivée le
-              <input type="date" bind:value={checkInDate} />
+              N° de réservation
+              <input type="text" bind:value={bookingRef} maxlength="200" />
             </label>
-            <label class="field ref">
-              Arrivée à
-              <input type="time" bind:value={checkInTime} />
-            </label>
-          </div>
-          <div class="field-row">
-            <label class="field ref">
-              Départ le
-              <input type="date" bind:value={checkOutDate} min={checkInDate} />
-            </label>
-            <label class="field ref">
-              Départ à
-              <input type="time" bind:value={checkOutTime} />
-            </label>
-          </div>
-          <label class="field ref">
-            N° de réservation
-            <input type="text" bind:value={bookingRef} maxlength="200" />
-          </label>
-        </section>
-      {:else}
-        <section class="group" aria-labelledby={`${uid}-plan`}>
-          <h3 id={`${uid}-plan`}>Planning</h3>
-          <div class="field-row three">
+          </section>
+        {:else}
+          <section class="group" aria-labelledby={`${uid}-plan`}>
+            <h3 id={`${uid}-plan`}>Planning</h3>
             <label class="field ref">
               Jour
               <select bind:value={dayId}>
@@ -529,143 +551,127 @@
                 <option value="">Idées (pas encore placé)</option>
               </select>
             </label>
-            <label class="field ref">
-              Durée sur place (min)
-              <input
-                type="number"
-                min="0"
-                max="1440"
-                step="5"
-                bind:value={durationMin}
-                oninput={() => (durationTouched = true)}
-              />
-            </label>
-            <div class="fixed">
-              <label class="check">
-                <input type="checkbox" bind:checked={hasFixed} />
-                Heure fixe
+            <div class="field-row">
+              <label class="field ref">
+                Durée sur place (min)
+                <input
+                  type="number"
+                  min="0"
+                  max="1440"
+                  step="5"
+                  bind:value={durationMin}
+                  oninput={() => (durationTouched = true)}
+                />
               </label>
-              <label class="field ref" class:disabled={!hasFixed}>
-                <span class="visually-hidden">Heure</span>
-                <input type="time" bind:value={fixedStart} disabled={!hasFixed} />
-              </label>
-            </div>
-          </div>
-        </section>
-      {/if}
-
-      <section class="group" aria-labelledby={`${uid}-pos`}>
-        <div class="group-head">
-          <h3 id={`${uid}-pos`}>Position</h3>
-          {#if onPickOnMap}
-            <button type="button" class="btn btn-soft pick" onclick={pickOnMap}>
-              <MapPin size={15} aria-hidden="true" />Choisir sur la carte
-            </button>
-          {/if}
-        </div>
-        <div class="field-row">
-          <label class="field ref">
-            Latitude
-            <input type="number" step="any" min="-90" max="90" bind:value={lat} />
-          </label>
-          <label class="field ref">
-            Longitude
-            <input type="number" step="any" min="-180" max="180" bind:value={lng} />
-          </label>
-        </div>
-      </section>
-
-      {#if !isStay}
-        <section class="group" aria-labelledby={`${uid}-infos`}>
-          <h3 id={`${uid}-infos`}>Réservation et infos complémentaires</h3>
-          <div class="field-row">
-            <label class="field ref">
-              N° de réservation
-              <input type="text" bind:value={bookingRef} maxlength="200" />
-            </label>
-            <label class="field ref">
-              Lien de réservation
-              <input type="url" bind:value={bookingUrl} placeholder="https://…" />
-            </label>
-          </div>
-          <label class="field ref">
-            Horaires d’ouverture
-            <input
-              type="text"
-              bind:value={openingHours}
-              maxlength="500"
-              placeholder="Format OpenStreetMap, ex. Mo-Fr 09:00-18:00"
-            />
-          </label>
-          {#if openingCheck}
-            <p class="opening-check" role="status" data-testid="opening-check">{openingCheck}</p>
-          {:else if visit && openingHours.trim() !== '' && openingStatus?.kind === 'unknown'}
-            <p class="hint" data-testid="opening-unknown">
-              Format non compris : horaires non vérifiés.
-            </p>
-          {/if}
-        </section>
-        {#if isHike}
-          <fieldset class="hike">
-            <legend>Randonnée</legend>
-            {#if gpx}
-              <p class="stats">{gpxSummary}</p>
-              <ElevationProfile track={gpx.track} />
-            {/if}
-            <label class="check">
-              <input
-                type="checkbox"
-                bind:checked={useElevation}
-                disabled={!gpx || gpx.stats.ascentM === null}
-              />
-              Inclure le dénivelé (+1 h / 600 m)
-            </label>
-            <div class="gpx-actions">
-              {#if onImportGpx || creating}
-                <label class="btn btn-soft file">
-                  Importer un GPX
-                  <input type="file" accept=".gpx,application/gpx+xml" onchange={importFile} />
+              <div class="fixed">
+                <label class="check">
+                  <input type="checkbox" bind:checked={hasFixed} />
+                  Heure fixe
                 </label>
-              {/if}
-              {#if gpx && (onRemoveGpx || creating)}
-                <button type="button" class="btn btn-ghost" disabled={busy} onclick={removeGpx}
-                  >Retirer le GPX</button
-                >
-              {/if}
+                <label class="field ref" class:disabled={!hasFixed}>
+                  <span class="visually-hidden">Heure</span>
+                  <input type="time" bind:value={fixedStart} disabled={!hasFixed} />
+                </label>
+              </div>
             </div>
-            <p class="hint">
-              La durée se calcule depuis le tracé, à la vitesse du voyage ; une durée saisie reste
-              manuelle jusqu’au prochain changement d’option.
-            </p>
-          </fieldset>
-        {/if}
-        <!-- Pas de notes pour un séjour : sa fenêtre et sa carte ne les montrent pas. -->
-        <label class="field ref notes">
-          Notes
-          <textarea rows="3" bind:value={notes} maxlength="5000"></textarea>
-        </label>
-        {#if loadAbout && aboutQuery}
-          {@const query = aboutQuery}
-          <section class="group" aria-labelledby={`${uid}-about`}>
-            <h3 id={`${uid}-about`}>
-              <button
-                type="button"
-                class="about-toggle"
-                aria-expanded={aboutOpen}
-                onclick={() => (aboutOpen = !aboutOpen)}>À propos</button
-              >
-            </h3>
-            {#if aboutOpen}
-              <PlaceAbout name={start.name} load={() => loadAbout(query)} />
-            {/if}
           </section>
         {/if}
-      {/if}
-      {#if error}
-        <p class="form-error" role="alert">{error}</p>
-      {/if}
-    </div>
+
+        <section class="group" aria-labelledby={`${uid}-pos`}>
+          <div class="group-head">
+            <h3 id={`${uid}-pos`}>Position</h3>
+            {#if onPickOnMap}
+              <button type="button" class="btn btn-soft pick" onclick={pickOnMap}>
+                <MapPin size={15} aria-hidden="true" />Choisir sur la carte
+              </button>
+            {/if}
+          </div>
+          {#if start.address}
+            <p class="address">{start.address}</p>
+          {/if}
+          <div class="field-row">
+            <label class="field ref">
+              Latitude
+              <input type="number" step="any" min="-90" max="90" bind:value={lat} />
+            </label>
+            <label class="field ref">
+              Longitude
+              <input type="number" step="any" min="-180" max="180" bind:value={lng} />
+            </label>
+          </div>
+        </section>
+
+        {#if !isStay}
+          <section class="group wide-row" aria-labelledby={`${uid}-infos`}>
+            <h3 id={`${uid}-infos`}>Réservation et horaires</h3>
+            <div class="field-row three">
+              <label class="field ref">
+                N° de réservation
+                <input type="text" bind:value={bookingRef} maxlength="200" />
+              </label>
+              <label class="field ref">
+                Lien de réservation
+                <input type="url" bind:value={bookingUrl} placeholder="https://…" />
+              </label>
+              <label class="field ref">
+                Horaires d’ouverture
+                <input
+                  type="text"
+                  bind:value={openingHours}
+                  maxlength="500"
+                  placeholder="ex. Mo-Fr 09:00-18:00"
+                />
+              </label>
+            </div>
+            {#if openingCheck}
+              <p class="opening-check" role="status" data-testid="opening-check">{openingCheck}</p>
+            {:else if visit && openingHours.trim() !== '' && openingStatus?.kind === 'unknown'}
+              <p class="hint" data-testid="opening-unknown">
+                Format non compris : horaires non vérifiés.
+              </p>
+            {/if}
+          </section>
+          {#if isHike}
+            <fieldset class="hike wide-row">
+              <legend>Randonnée</legend>
+              {#if gpx}
+                <p class="stats">{gpxSummary}</p>
+                <ElevationProfile track={gpx.track} />
+              {/if}
+              <label class="check">
+                <input
+                  type="checkbox"
+                  bind:checked={useElevation}
+                  disabled={!gpx || gpx.stats.ascentM === null}
+                />
+                Inclure le dénivelé (+1 h / 600 m)
+              </label>
+              <div class="gpx-actions">
+                {#if onImportGpx || creating}
+                  <label class="btn btn-soft file">
+                    Importer un GPX
+                    <input type="file" accept=".gpx,application/gpx+xml" onchange={importFile} />
+                  </label>
+                {/if}
+                {#if gpx && (onRemoveGpx || creating)}
+                  <button type="button" class="btn btn-ghost" disabled={busy} onclick={removeGpx}
+                    >Retirer le GPX</button
+                  >
+                {/if}
+              </div>
+              <p class="hint">
+                La durée se calcule depuis le tracé, à la vitesse du voyage ; une durée saisie reste
+                manuelle jusqu’au prochain changement d’option.
+              </p>
+            </fieldset>
+          {/if}
+        {/if}
+      </div>
+    </TabPanel>
   </form>
+  {#if error}
+    <p class="form-error" role="alert">{error}</p>
+  {/if}
 
   {#snippet actions()}
     {#if !creating && onDelete}
@@ -708,9 +714,7 @@
   }
 
   .pick {
-    align-self: flex-start;
     min-height: 32px;
-    margin-top: -6px;
   }
 
   .disabled {
@@ -780,11 +784,35 @@
     flex: 1;
   }
 
-  /* Deux colonnes (maquette A) : identité 330 px, informations regroupées. */
-  .two-cols {
+  /* Onglet « Le lieu » : photo à gauche, nom, catégorie et notes à droite ; une colonne sur un
+     écran étroit. */
+  .lieu {
     display: grid;
-    grid-template-columns: 330px minmax(0, 1fr);
+    grid-template-columns: 300px minmax(0, 1fr);
     gap: var(--space-5, 20px);
+  }
+
+  .lieu.no-photo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Onglet « Organisation » : encarts en deux colonnes, réservation et randonnée en pleine largeur. */
+  .orga {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  .wide-row {
+    grid-column: 1 / -1;
+  }
+
+  @media (max-width: 760px) {
+    .lieu,
+    .orga {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .col {
@@ -794,13 +822,13 @@
     min-width: 0;
   }
 
-  .identity .cat-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .lieu .cat-grid {
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
   }
 
   .photo {
     position: relative;
-    height: 170px;
+    height: 220px;
     border-radius: var(--radius-md);
     overflow: hidden;
     background: var(--accent-soft);
@@ -844,26 +872,6 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--accent-strong);
-  }
-
-  /* Titre de section cliquable (même aspect que les autres titres). */
-  .about-toggle {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    font: inherit;
-    letter-spacing: inherit;
-    text-transform: inherit;
-    cursor: pointer;
-  }
-
-  .about-toggle::after {
-    content: ' ▸';
-  }
-
-  .about-toggle[aria-expanded='true']::after {
-    content: ' ▾';
   }
 
   .group-head {

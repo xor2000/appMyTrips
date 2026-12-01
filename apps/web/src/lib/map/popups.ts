@@ -42,9 +42,12 @@ export type FocusTarget =
 /** Bouton d'une popup de la carte. */
 export interface PopupAction {
   label: string;
-  icon: 'edit' | 'shape' | 'trash' | 'plus';
-  /** Bouton plein (action principale), sinon bouton à filet. */
-  primary?: boolean;
+  icon: 'edit' | 'shape' | 'trash' | 'plus' | 'ideas' | 'info';
+  /**
+   * Style : plein (action principale), danger (suppression), doux (consultation) ; à filet
+   * par défaut.
+   */
+  tone?: 'primary' | 'danger' | 'soft';
   run: () => void;
 }
 
@@ -80,14 +83,40 @@ export interface MapPopupContent {
 const join = (...parts: (string | null)[]) => parts.filter((p) => p).join(' · ');
 
 /**
+ * Les trois actions d'un lieu du voyage, à la même place dans toutes les info-bulles : Modifier,
+ * Supprimer, Informations ; en lecture seule, Informations seulement.
+ */
+function placeActions(
+  canEdit: boolean,
+  handlers: { edit: () => void; remove: () => void; info: () => void },
+): PopupAction[] {
+  const info: PopupAction = {
+    label: 'Informations',
+    icon: 'info',
+    tone: 'soft',
+    run: handlers.info,
+  };
+  if (!canEdit) return [info];
+  return [
+    { label: 'Modifier', icon: 'edit', run: handlers.edit },
+    { label: 'Supprimer', icon: 'trash', tone: 'danger', run: handlers.remove },
+    info,
+  ];
+}
+
+/**
  * Étape ou idée, comme la popup du clic droit : « type · jour », icône du type et nom, adresse,
- * notes, Modifier et Supprimer.
+ * notes, Modifier, Supprimer et Informations.
  */
 export function stepPopupContent(
   step: Step,
   days: readonly Day[],
   canEdit: boolean,
-  handlers: { edit: (stepId: string) => void; remove: (stepId: string) => void },
+  handlers: {
+    edit: (stepId: string) => void;
+    remove: (stepId: string) => void;
+    info: (stepId: string) => void;
+  },
   photoUrl?: string | null,
 ): MapPopupContent {
   const index = step.dayId === null ? -1 : days.findIndex((d) => d.id === step.dayId);
@@ -103,23 +132,26 @@ export function stepPopupContent(
     notes: step.notes,
     meta: [],
     chip: null,
-    actions: canEdit
-      ? [
-          { label: 'Modifier', icon: 'edit', run: () => handlers.edit(step.id) },
-          { label: 'Supprimer', icon: 'trash', run: () => handlers.remove(step.id) },
-        ]
-      : [],
+    actions: placeActions(canEdit, {
+      edit: () => handlers.edit(step.id),
+      remove: () => handlers.remove(step.id),
+      info: () => handlers.info(step.id),
+    }),
   };
 }
 
 /**
- * Hébergement (marqueur « H ») : nom, adresse, arrivée et départ, notes ; « Modifier » ouvre la
- * fenêtre du séjour (qui permet aussi de le supprimer).
+ * Hébergement (marqueur « H ») : nom, adresse, arrivée et départ, notes ; Modifier (fenêtre du
+ * séjour), Supprimer et Informations.
  */
 export function stayPopupContent(
   stay: Stay,
   canEdit: boolean,
-  handlers: { edit: (stayId: string) => void },
+  handlers: {
+    edit: (stayId: string) => void;
+    remove: (stayId: string) => void;
+    info: (stayId: string) => void;
+  },
 ): MapPopupContent {
   return {
     kind: 'stay',
@@ -134,9 +166,11 @@ export function stayPopupContent(
       `Départ ${formatPeriod(stay.checkOutDate, stay.checkOutDate)} · ${stay.checkOutTime}`,
     ],
     chip: null,
-    actions: canEdit
-      ? [{ label: 'Modifier', icon: 'edit', run: () => handlers.edit(stay.id) }]
-      : [],
+    actions: placeActions(canEdit, {
+      edit: () => handlers.edit(stay.id),
+      remove: () => handlers.remove(stay.id),
+      info: () => handlers.info(stay.id),
+    }),
   };
 }
 
@@ -165,49 +199,49 @@ export function legPopupContent(
     actions: canEdit
       ? [
           { label: 'Modifier', icon: 'edit', run: () => handlers.edit(leg.id) },
-          { label: 'Supprimer', icon: 'trash', run: () => handlers.remove(leg.id) },
+          {
+            label: 'Supprimer',
+            icon: 'trash',
+            tone: 'danger',
+            run: () => handlers.remove(leg.id),
+          },
         ]
       : [],
   };
 }
 
-/** Actions d'un lieu qu'on peut ajouter (au jour affiché ou aux idées), ou supprimer une fois ajouté. */
-interface AddPlaceHandlers {
-  addToDay: () => void;
+/**
+ * Actions d'un lieu hors du voyage (découverte, clic droit, recherche) : l'ajouter (fenêtre du
+ * lieu préremplie) ou l'ajouter aux idées ; une fois ajouté, modifier ou supprimer l'étape. Dans
+ * tous les cas, ses informations.
+ */
+export interface AddPlaceHandlers {
+  add: () => void;
   addToIdeas: () => void;
+  edit: () => void;
   remove: () => void;
+  info: () => void;
 }
 
 /**
- * Popup d'un lieu à ajouter : type en couleur, icône et nom, adresse, source en petit, Ajouter au
- * jour et aux idées.
+ * Popup d'un lieu à ajouter : type en couleur, icône et nom, adresse, source en petit ; Ajouter…,
+ * Aux idées et Informations (Modifier, Supprimer et Informations une fois ajouté).
  */
 function addablePlaceContent(
   place: { stepType: StepType; name: string; address: string | null },
   source: string | null,
   added: boolean,
-  dayLabel: string | null,
   canEdit: boolean,
   handlers: AddPlaceHandlers,
 ): MapPopupContent {
-  let actions: PopupAction[] = [];
-  if (canEdit && added) {
-    actions = [{ label: 'Supprimer', icon: 'trash', run: handlers.remove }];
-  } else if (canEdit) {
-    actions = [
-      ...(dayLabel
-        ? [
-            {
-              label: `Ajouter à ${dayLabel}`,
-              icon: 'plus' as const,
-              primary: true,
-              run: handlers.addToDay,
-            },
-          ]
-        : []),
-      { label: 'Ajouter aux idées', icon: 'plus', primary: !dayLabel, run: handlers.addToIdeas },
-    ];
-  }
+  const actions: PopupAction[] =
+    added || !canEdit
+      ? placeActions(canEdit, handlers)
+      : [
+          { label: 'Ajouter…', icon: 'plus', tone: 'primary', run: handlers.add },
+          { label: 'Aux idées', icon: 'ideas', run: handlers.addToIdeas },
+          { label: 'Informations', icon: 'info', tone: 'soft', run: handlers.info },
+        ];
   return {
     kind: 'poi',
     category: STEP_TYPE_INFO[place.stepType].label,
@@ -223,13 +257,13 @@ function addablePlaceContent(
 }
 
 /**
- * Lieu de la découverte : type, icône et nom, adresse, source. Pas encore dans le voyage : « Ajouter à
- * J2 » (jour affiché) et « Ajouter aux idées » ; déjà ajouté : pastille cochée et « Supprimer ».
+ * Lieu de la découverte : type, icône et nom, adresse, source. Pas encore dans le voyage :
+ * « Ajouter… » et « Aux idées » ; déjà ajouté : pastille cochée, « Modifier » et « Supprimer » ;
+ * toujours « Informations ».
  */
 export function poiPopupContent(
   poi: Poi,
   added: boolean,
-  dayLabel: string | null,
   canEdit: boolean,
   handlers: AddPlaceHandlers,
 ): MapPopupContent {
@@ -239,7 +273,7 @@ export function poiPopupContent(
       : poi.source === 'wikidata'
         ? 'Wikidata'
         : 'OpenStreetMap';
-  return addablePlaceContent(poi, source, added, dayLabel, canEdit, handlers);
+  return addablePlaceContent(poi, source, added, canEdit, handlers);
 }
 
 /**
@@ -256,7 +290,6 @@ export function placeAtPoint(found: Place | null, point: { lat: number; lng: num
 export function placePopupContent(
   place: Place,
   added: boolean,
-  dayLabel: string | null,
   canEdit: boolean,
   handlers: AddPlaceHandlers,
 ): MapPopupContent {
@@ -264,7 +297,6 @@ export function placePopupContent(
     { stepType: place.type, name: place.name, address: place.address },
     place.osmRef ? 'OpenStreetMap' : null,
     added,
-    dayLabel,
     canEdit,
     handlers,
   );
@@ -295,7 +327,12 @@ export function zonePopupContent(
       ? [
           { label: 'Modifier', icon: 'edit', run: () => handlers.edit(zone.id) },
           { label: 'Modifier la forme', icon: 'shape', run: () => handlers.reshape(zone.id) },
-          { label: 'Supprimer', icon: 'trash', run: () => handlers.remove(zone.id) },
+          {
+            label: 'Supprimer',
+            icon: 'trash',
+            tone: 'danger',
+            run: () => handlers.remove(zone.id),
+          },
         ]
       : [],
   };

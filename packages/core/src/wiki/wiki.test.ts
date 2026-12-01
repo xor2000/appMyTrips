@@ -57,6 +57,41 @@ describe('parseWikidataEntity', () => {
       architectIds: ['Q1', 'Q2'],
       styleIds: ['Q3'],
       heritageIds: ['Q9259'],
+      description: null,
+      imageFile: null,
+      website: null,
+      commonsCategory: null,
+      locatedInIds: [],
+      wikivoyage: null,
+    });
+  });
+
+  it('lit description, image, site officiel, catégorie Commons, localisation et guide', () => {
+    const entity = parseWikidataEntity({
+      entities: {
+        Q7: {
+          id: 'Q7',
+          descriptions: { en: { value: 'basilica' }, fr: { value: 'basilique à Lyon' } },
+          sitelinks: { frwikivoyage: { title: 'Fourvière' } },
+          claims: {
+            P18: [claim('P18', 'Fourvière.jpg', 'string')],
+            P856: [
+              claim('P856', 'javascript:x', 'string'),
+              claim('P856', 'https://fourviere.org', 'string'),
+            ],
+            P373: [claim('P373', 'Basilique de Fourvière', 'string')],
+            P131: [claim('P131', item('Q456'))],
+          },
+        },
+      },
+    });
+    expect(entity).toMatchObject({
+      description: 'basilique à Lyon',
+      imageFile: 'Fourvière.jpg',
+      website: 'https://fourviere.org',
+      commonsCategory: 'Basilique de Fourvière',
+      locatedInIds: ['Q456'],
+      wikivoyage: { title: 'Fourvière', url: 'https://fr.wikivoyage.org/wiki/Fourvi%C3%A8re' },
     });
   });
 
@@ -82,6 +117,12 @@ describe('parseWikidataEntity', () => {
       architectIds: [],
       styleIds: [],
       heritageIds: [],
+      description: null,
+      imageFile: null,
+      website: null,
+      commonsCategory: null,
+      locatedInIds: [],
+      wikivoyage: null,
     });
   });
 

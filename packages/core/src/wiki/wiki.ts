@@ -4,7 +4,8 @@
  * (geosearch). Toute valeur inattendue est ignorée.
  */
 
-import type { WikiSummary } from '../poi/types';
+import { httpUrlOrNull, type WikiSummary } from '../poi/types';
+import { wikivoyageOf, type PlacePhoto, type PlacePractical, type WikiGuide } from './place';
 
 /** Article Wikipédia : langue (sous-domaine) et titre. */
 export interface WikiArticle {
@@ -26,6 +27,18 @@ export interface WikidataEntity {
   architectIds: string[];
   styleIds: string[];
   heritageIds: string[];
+  /** Description courte (« basilique à Lyon »), français sinon anglais. */
+  description: string | null;
+  /** Image principale (P18) : nom du fichier Commons. */
+  imageFile: string | null;
+  /** Site officiel (P856), http(s) seulement. */
+  website: string | null;
+  /** Catégorie Commons (P373). */
+  commonsCategory: string | null;
+  /** Entités administratives qui contiennent le lieu (P131). */
+  locatedInIds: string[];
+  /** Guide Wikivoyage du lieu lui-même. */
+  wikivoyage: WikiGuide | null;
 }
 
 /** Faits affichés dans « À propos ». */
@@ -45,6 +58,16 @@ export interface PlaceAbout {
   facts: PlaceFacts | null;
   /** Articles à moins d'un kilomètre, du plus proche au plus loin. */
   nearby: NearbyArticle[];
+  /** Description courte Wikidata. */
+  description: string | null;
+  /** Site officiel (Wikidata, sinon OpenStreetMap). */
+  website: string | null;
+  /** Image principale puis images de la catégorie Commons de l'entité, avec leur crédit. */
+  photos: PlacePhoto[];
+  /** Tags OpenStreetMap utiles à la visite (lieu avec une référence OSM). */
+  practical: PlacePractical | null;
+  /** Guide Wikivoyage du lieu, sinon de la commune qui le contient. */
+  guide: WikiGuide | null;
 }
 
 /** Article proche d'un point (geosearch). */
@@ -91,6 +114,32 @@ function firstYear(claims: unknown, property: string): string | null {
   return null;
 }
 
+function firstString(claims: unknown, property: string): string | null {
+  for (const v of claimValues(claims, property)) {
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  return null;
+}
+
+function firstUrl(claims: unknown, property: string): string | null {
+  for (const v of claimValues(claims, property)) {
+    const url = httpUrlOrNull(v);
+    if (url) return url;
+  }
+  return null;
+}
+
+function localized(values: unknown): string | null {
+  if (!isRecord(values)) return null;
+  for (const lang of ['fr', 'en']) {
+    const entry = values[lang];
+    if (isRecord(entry) && typeof entry.value === 'string' && entry.value.trim()) {
+      return entry.value.trim();
+    }
+  }
+  return null;
+}
+
 function firstCoords(claims: unknown): WikidataEntity['coords'] {
   for (const v of claimValues(claims, 'P625')) {
     if (!isRecord(v)) continue;
@@ -107,7 +156,7 @@ function firstCoords(claims: unknown): WikidataEntity['coords'] {
   return null;
 }
 
-/** Première entité d'une réponse `wbgetentities` (props `sitelinks|claims`), ou null. */
+/** Première entité d'une réponse `wbgetentities` (props `sitelinks|claims|descriptions`), ou null. */
 export function parseWikidataEntity(body: unknown): WikidataEntity | null {
   if (!isRecord(body) || !isRecord(body.entities)) return null;
   const [key, raw] = Object.entries(body.entities)[0] ?? [];
@@ -134,6 +183,12 @@ export function parseWikidataEntity(body: unknown): WikidataEntity | null {
     architectIds: itemIds(claims, 'P84'),
     styleIds: itemIds(claims, 'P149'),
     heritageIds: itemIds(claims, 'P1435'),
+    description: localized(raw.descriptions),
+    imageFile: firstString(claims, 'P18'),
+    website: firstUrl(claims, 'P856'),
+    commonsCategory: firstString(claims, 'P373'),
+    locatedInIds: itemIds(claims, 'P131'),
+    wikivoyage: wikivoyageOf(sitelinks),
   };
 }
 
@@ -142,14 +197,8 @@ export function parseWikidataLabels(body: unknown): Record<string, string> {
   const labels: Record<string, string> = {};
   if (!isRecord(body) || !isRecord(body.entities)) return labels;
   for (const [id, raw] of Object.entries(body.entities)) {
-    const all = isRecord(raw) && isRecord(raw.labels) ? raw.labels : {};
-    for (const lang of ['fr', 'en']) {
-      const label = all[lang];
-      if (isRecord(label) && typeof label.value === 'string' && label.value.trim()) {
-        labels[id] = label.value.trim();
-        break;
-      }
-    }
+    const label = localized(isRecord(raw) ? raw.labels : null);
+    if (label) labels[id] = label;
   }
   return labels;
 }
