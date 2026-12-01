@@ -117,7 +117,7 @@
     lines?: LegLine[];
     /**
      * Contenu de la popup d'un marqueur d'étape ou d'idée, d'un tracé de trajet ou d'un lieu de
-     * la découverte, comme sur la maquette de référence ; null : pas de popup (séjour).
+     * la découverte, ou d'un hébergement (« H »), comme sur la maquette de référence ; null : pas de popup.
      */
     popupFor?: (target: PopupTarget) => MapPopupContent | null;
     /**

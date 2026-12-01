@@ -67,6 +67,11 @@ function stayPoint(stay: Stay, key: string): MapPoint {
   };
 }
 
+/** Séjour d'une clé de marqueur « H » (`stay:<id>` ou `stay:<id>:<date>:<bord>`), sinon null. */
+export function stayIdOfKey(key: string): string | null {
+  return key.startsWith('stay:') ? (key.split(':')[1] ?? null) : null;
+}
+
 /**
  * Marqueurs de la carte. Pour un jour : étapes numérotées dans l'ordre de la timeline, séjours « H ».
  * Pour tout le voyage (selectedDay = null) : chaque étape porte son jour, chaque séjour une fois.

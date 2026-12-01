@@ -69,7 +69,7 @@
     type MapView,
   } from '#lib/api.ts';
   import { dayHoursLabel, dayTitle, formatPeriod, plural } from '#lib/format.ts';
-  import { mapPoints, type MapPoint } from '#lib/map/points.ts';
+  import { mapPoints, stayIdOfKey, type MapPoint } from '#lib/map/points.ts';
   import { createBasemapPoiFinder } from '#lib/map/basemapPois.ts';
   import type { LngLat, ZoneTool } from '#lib/map/zones.ts';
   import {
@@ -77,6 +77,7 @@
     placeAtPoint,
     placePopupContent,
     poiPopupContent,
+    stayPopupContent,
     stepPopupContent,
     zonePopupContent,
     type FocusTarget,
@@ -911,6 +912,21 @@
 
   function popupFor(target: PopupTarget) {
     if (target.kind === 'step') {
+      // Marqueur « H » : hébergement (séjour), pas une étape.
+      const stayId = stayIdOfKey(target.point.key);
+      if (stayId !== null) {
+        const stay = stays.find((x) => x.id === stayId);
+        if (!stay) return null;
+        return {
+          ...stayPopupContent(stay, canEdit, { edit: (sid) => (editingStayId = sid) }),
+          weather: () =>
+            loadPlaceWeather(
+              stay.lat,
+              stay.lng,
+              days.find((d) => d.id === selectedDay)?.date ?? stay.checkInDate,
+            ),
+        };
+      }
       const step = target.point.stepId
         ? steps.find((x) => x.id === target.point.stepId)
         : undefined;

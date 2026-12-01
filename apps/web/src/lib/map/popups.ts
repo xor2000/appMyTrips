@@ -6,6 +6,7 @@ import {
   type Leg,
   type Place,
   type Poi,
+  type Stay,
   type Step,
   type StepType,
   type Zone,
@@ -13,7 +14,7 @@ import {
   zoneAreaM2,
   zonePerimeterM,
 } from '@mytrips/core';
-import { formatArea, formatDistance, formatDuration } from '#lib/format.ts';
+import { formatArea, formatDistance, formatDuration, formatPeriod } from '#lib/format.ts';
 import { legSourceLabel } from '#lib/legs/legs.ts';
 import type { MapPoint } from './points';
 
@@ -53,7 +54,7 @@ export interface PopupAction {
  * ligne d'infos avec pastille, actions.
  */
 export interface MapPopupContent {
-  kind: 'step' | 'leg' | 'poi' | 'zone';
+  kind: 'step' | 'stay' | 'leg' | 'poi' | 'zone';
   /** « Musée · J1 », « Voiture · J1 », « Musée ». */
   category: string;
   /** Icône du type, à gauche du nom (étapes, idées, lieux découverts, clic droit). */
@@ -107,6 +108,34 @@ export function stepPopupContent(
           { label: 'Modifier', icon: 'edit', run: () => handlers.edit(step.id) },
           { label: 'Supprimer', icon: 'trash', run: () => handlers.remove(step.id) },
         ]
+      : [],
+  };
+}
+
+/**
+ * Hébergement (marqueur « H ») : nom, adresse, arrivée et départ, notes ; « Modifier » ouvre la
+ * fenêtre du séjour (qui permet aussi de le supprimer).
+ */
+export function stayPopupContent(
+  stay: Stay,
+  canEdit: boolean,
+  handlers: { edit: (stayId: string) => void },
+): MapPopupContent {
+  return {
+    kind: 'stay',
+    category: 'Hébergement',
+    color: '--type-hotel',
+    icon: 'hotel',
+    title: stay.name,
+    ...(stay.address ? { address: stay.address } : {}),
+    notes: stay.notes,
+    meta: [
+      `Arrivée ${formatPeriod(stay.checkInDate, stay.checkInDate)} · ${stay.checkInTime}`,
+      `Départ ${formatPeriod(stay.checkOutDate, stay.checkOutDate)} · ${stay.checkOutTime}`,
+    ],
+    chip: null,
+    actions: canEdit
+      ? [{ label: 'Modifier', icon: 'edit', run: () => handlers.edit(stay.id) }]
       : [],
   };
 }

@@ -14,11 +14,12 @@ body {
 
 /*
  * Taille d'affichage (lib/scale.svelte.ts, comme appMyBank) : toute la page zoomée comme par le
- * navigateur. Le zoom réduit aussi la hauteur de <html> : on la divise pour remplir l'écran.
+ * navigateur. Hauteur laissée à 100 % : avec le zoom CSS standard (Chromium 128+), un pourcentage
+ * se résout sur l'écran sans être réduit par le zoom ; le diviser par le zoom rendait la page plus
+ * haute que l'écran (barre de défilement verticale à 80 et 90 %).
  */
 html {
   zoom: var(--zoom, 1);
-  height: calc(100% / var(--zoom, 1));
 }
 
 body {
