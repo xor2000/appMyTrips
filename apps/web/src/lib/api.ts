@@ -21,7 +21,9 @@ import type {
   TripPatch,
   TripSnapshot,
   TripSummary,
-  WikiSummary,
+  PlaceAbout,
+  TopResult,
+  TopScope,
 } from '@mytrips/core';
 
 import type { z } from 'zod';
@@ -45,6 +47,7 @@ const MESSAGES: Record<string, string> = {
   too_many_zones: 'Ce voyage a déjà 100 zones : supprimez-en une avant d’en tracer une autre.',
   poi_unavailable: 'La découverte de lieux est indisponible pour le moment. Réessayez plus tard.',
   wiki_unavailable: 'Wikipédia ne répond pas pour le moment.',
+  top_unavailable: 'Wikidata ne répond pas pour le moment. Réessayez dans un instant.',
   no_route: 'Aucun itinéraire trouvé : indiquez la durée à la main.',
   invalid_leg: 'Ces deux étapes ne se suivent plus : le jour a changé entre-temps.',
   owner_cannot_be_member: 'Le propriétaire a déjà tous les droits sur ce voyage.',
@@ -460,11 +463,27 @@ export async function explorePois(
   return (await request<{ pois: Poi[] }>(fetcher, `/api/poi?${params}`)).pois;
 }
 
-/** Résumé Wikipédia d'un lieu (référence « Q123 » ou « langue:titre »), ou null. */
-export async function poiWiki(ref: string, fetcher: Fetcher = fetch): Promise<WikiSummary | null> {
-  const params = new URLSearchParams({ ref });
-  return (await request<{ summary: WikiSummary | null }>(fetcher, `/api/poi/wiki?${params}`))
-    .summary;
+/** Incontournables autour d'un point (portée ville, région ou pays), classés par notoriété. */
+export async function topPlaces(
+  point: { lat: number; lng: number },
+  scope: TopScope,
+  fetcher: Fetcher = fetch,
+): Promise<TopResult> {
+  const params = new URLSearchParams({ lat: String(point.lat), lng: String(point.lng), scope });
+  return request<TopResult>(fetcher, `/api/poi/top?${params}`);
+}
+
+/** Lieu à décrire : article lié (« Q123 » ou « langue:titre »), sinon nom et position. */
+export type AboutQuery = { ref: string } | { name: string; lat: number; lng: number };
+
+/** « À propos » d'un lieu : résumé Wikipédia, faits Wikidata, articles proches. */
+export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): Promise<PlaceAbout> {
+  const params = new URLSearchParams(
+    'ref' in query
+      ? { ref: query.ref }
+      : { name: query.name, lat: String(query.lat), lng: String(query.lng) },
+  );
+  return request<PlaceAbout>(fetcher, `/api/wiki/about?${params}`);
 }
 
 /** Crée (ou remplace) le trajet d'une paire d'étapes consécutives. */

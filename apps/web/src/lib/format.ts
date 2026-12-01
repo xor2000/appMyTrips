@@ -72,6 +72,20 @@ export function formatDuration(minutes: number): string {
   return m === 0 ? `${h} h` : `${h} h ${String(m).padStart(2, '0')}`;
 }
 
+/** « 18:30 » → « 18 h 30 », « 10:00 » → « 10 h ». */
+export function formatHour(time: string): string {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  return m === 0 ? `${h} h` : `${h} h ${String(m).padStart(2, '0')}`;
+}
+
+/** Libellé court d'une alerte d'ouverture : « Fermé ce jour », « Ferme à 18 h », « Ouvre à 10 h ». */
+export function openingLabel(
+  status: { kind: 'closed_day' } | { kind: 'closes_early' | 'opens_later'; at: string },
+): string {
+  if (status.kind === 'closed_day') return 'Fermé ce jour';
+  return `${status.kind === 'closes_early' ? 'Ferme' : 'Ouvre'} à ${formatHour(status.at)}`;
+}
+
 /** Heures d'une journée et sa durée : « 08:00 → 22:00 · 14 h » (fin après minuit : le lendemain). */
 export function dayHoursLabel(start: string, end: string): string {
   const toMin = (t: string) => {

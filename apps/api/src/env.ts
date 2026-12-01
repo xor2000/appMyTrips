@@ -23,4 +23,10 @@ export interface Bindings {
   GEOAPIFY_API_KEY?: string;
   /** URL de l'API Places de Geoapify ; défaut https://api.geoapify.com. */
   GEOAPIFY_URL?: string;
+  /** URL de Wikipédia, modèle avec `{lang}` ; défaut https://{lang}.wikipedia.org. */
+  WIKIPEDIA_URL?: string;
+  /** URL de l'API de Wikidata ; défaut https://www.wikidata.org. */
+  WIKIDATA_URL?: string;
+  /** Point d'accès SPARQL de Wikidata ; défaut https://query.wikidata.org/sparql. */
+  WIKIDATA_SPARQL_URL?: string;
 }

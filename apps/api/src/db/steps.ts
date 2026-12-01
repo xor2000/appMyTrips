@@ -18,6 +18,7 @@ export interface StepRow {
   timezone: string | null;
   opening_hours: string | null;
   osm_ref: string | null;
+  wikidata: string | null;
   booking_ref: string | null;
   booking_url: string | null;
   notes: string;
@@ -63,6 +64,7 @@ export function toStep(r: StepRow): Step {
     timezone: r.timezone,
     openingHours: r.opening_hours,
     osmRef: r.osm_ref,
+    wikidata: r.wikidata,
     bookingRef: r.booking_ref,
     bookingUrl: r.booking_url,
     notes: r.notes,
@@ -95,8 +97,8 @@ function toStay(r: StayRow): Stay {
 }
 
 const STEP_COLUMNS = `id, day_id, parent_id, position, kind, type, name, lat, lng, address, exit_lat,
-  exit_lng, duration_min, fixed_start, timezone, opening_hours, osm_ref, booking_ref, booking_url, notes,
-  gpx_stats, gpx_track, use_elevation, duration_manual, icon, color, photo_id`;
+  exit_lng, duration_min, fixed_start, timezone, opening_hours, osm_ref, wikidata, booking_ref, booking_url,
+  notes, gpx_stats, gpx_track, use_elevation, duration_manual, icon, color, photo_id`;
 
 export async function getSteps(db: D1Database, tripId: string): Promise<Step[]> {
   const { results } = await db

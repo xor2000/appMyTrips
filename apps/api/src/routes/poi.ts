@@ -3,91 +3,35 @@ import {
   POI_MIN_ZOOM,
   POI_TILE_ZOOM,
   bboxCenter,
-  httpUrlOrNull,
   parseBbox,
   parsePoiCategories,
-  parseWikiRef,
+  parseTopScope,
+  parseTopSparql,
   pointInBbox,
   rankPois,
   tileBbox,
   tileOf,
   tilesForBbox,
+  topCacheKey,
+  topSparql,
   unionBbox,
   type Poi,
   type PoiCategory,
   type Tile,
-  type WikiSummary,
+  type TopResult,
 } from '@mytrips/core';
 import { Hono } from 'hono';
 import type { AuthEnv } from '../auth/session';
 import { getCachedPois, putCachedPois } from '../db/poiCache';
-import {
-  PoiUnavailableError,
-  USER_AGENT,
-  poiProviders,
-  searchWithFallback,
-} from '../poi/providers';
+import { getCachedTop, putCachedTop } from '../db/topCache';
+import { WikiClient } from '../wiki/client';
+import { reverseArea } from './geocode';
+import { parsePoint } from './shared';
+import { PoiUnavailableError, poiProviders, searchWithFallback } from '../poi/providers';
 
 const cacheKey = (category: PoiCategory, t: Tile) => `${category}:${POI_TILE_ZOOM}:${t.x}:${t.y}`;
 
-/** Résumé Wikipédia (API REST) ; null si l'article n'existe pas. */
-async function wikiSummary(
-  fetchImpl: typeof fetch,
-  lang: string,
-  title: string,
-): Promise<WikiSummary | null> {
-  const path = encodeURIComponent(title.replace(/ /g, '_'));
-  const res = await fetchImpl(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${path}`, {
-    headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
-  });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Wikipédia ${res.status}`);
-  const body = (await res.json()) as {
-    title?: string;
-    extract?: string;
-    thumbnail?: { source?: string };
-    content_urls?: { desktop?: { page?: string } };
-  };
-  if (!body.title || !body.extract) return null;
-  return {
-    title: body.title,
-    extract: body.extract,
-    thumbnail: httpUrlOrNull(body.thumbnail?.source),
-    url:
-      httpUrlOrNull(body.content_urls?.desktop?.page) ??
-      `https://${lang}.wikipedia.org/wiki/${path}`,
-  };
-}
-
-/** Titre de l'article lié à une entité Wikidata, en français sinon en anglais. */
-async function wikidataSitelink(
-  fetchImpl: typeof fetch,
-  id: string,
-): Promise<{ lang: string; title: string } | null> {
-  const url = new URL('https://www.wikidata.org/w/api.php');
-  url.search = new URLSearchParams({
-    action: 'wbgetentities',
-    ids: id,
-    props: 'sitelinks',
-    sitefilter: 'frwiki|enwiki',
-    format: 'json',
-  }).toString();
-  const res = await fetchImpl(url.toString(), {
-    headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
-  });
-  if (!res.ok) throw new Error(`Wikidata ${res.status}`);
-  const body = (await res.json()) as {
-    entities?: Record<string, { sitelinks?: Record<string, { title?: string }> }>;
-  };
-  const links = body.entities?.[id]?.sitelinks ?? {};
-  for (const lang of ['fr', 'en']) {
-    const title = links[`${lang}wiki`]?.title;
-    if (title) return { lang, title };
-  }
-  return null;
-}
-
-/** Découverte de lieux (zone visible, par catégorie) et résumés Wikipédia. */
+/** Découverte de lieux (zone visible, par catégorie). */
 export function poiRoutes(fetchImpl: typeof fetch) {
   const routes = new Hono<AuthEnv>();
 
@@ -147,15 +91,29 @@ export function poiRoutes(fetchImpl: typeof fetch) {
     return c.json({ pois: rankPois(visible, bboxCenter(bbox)), source });
   });
 
-  routes.get('/wiki', async (c) => {
-    const ref = parseWikiRef(c.req.query('ref'));
-    if (!ref) return c.json({ error: 'invalid_ref' }, 400);
+  /**
+   * Incontournables autour du centre de la carte (`scope` : city, region, country), classés par
+   * notoriété. Cache D1 de 30 jours par portée et case de carte (pays : par son nom) ; jamais appelé au déplacement de la
+   * carte (seulement au choix de la pastille ou de la portée).
+   */
+  routes.get('/top', async (c) => {
+    const scope = parseTopScope(c.req.query('scope'));
+    if (!scope) return c.json({ error: 'invalid_scope' }, 400);
+    const point = parsePoint(c.req.query('lat'), c.req.query('lng'));
+    if (!point) return c.json({ error: 'invalid_coordinates' }, 400);
+    // Noms de la zone toujours demandés (jamais en cache : propres au point) ; le pays sert aussi
+    // de clé de cache pour la portée Pays.
+    const area = await reverseArea(fetchImpl, c.env, point);
+    const key = topCacheKey(scope, point, area.country);
+    const cached = await getCachedTop(c.env.DB, key);
+    if (cached) return c.json({ places: cached, area } satisfies TopResult);
     try {
-      const article = 'wikidata' in ref ? await wikidataSitelink(fetchImpl, ref.wikidata) : ref;
-      const summary = article ? await wikiSummary(fetchImpl, article.lang, article.title) : null;
-      return c.json({ summary });
+      const wiki = new WikiClient(fetchImpl, c.env);
+      const places = parseTopSparql(await wiki.sparql(topSparql(scope, point)));
+      await putCachedTop(c.env.DB, key, places);
+      return c.json({ places, area } satisfies TopResult);
     } catch {
-      return c.json({ error: 'wiki_unavailable' }, 502);
+      return c.json({ error: 'top_unavailable' }, 502);
     }
   });
 

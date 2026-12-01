@@ -213,4 +213,35 @@ describe('StepCard', () => {
     expect(screen.getByText('08:35 → 10:35')).toBeTruthy();
     expect(screen.getByTestId('free-time').textContent).toContain('30 min de temps libre');
   });
+
+  it('lieu fermé ce jour : pastille et proposition de déplacement', async () => {
+    const onMoveToDay = vi.fn();
+    const props = setup({
+      opening: { status: { kind: 'closed_day' }, moveTo: { dayId: 'd2', label: 'jour 2' } },
+      onMoveToDay,
+    });
+    expect(screen.getByText('Fermé ce jour')).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Déplacer au jour 2' }));
+    expect(onMoveToDay).toHaveBeenCalledWith(props.step, 'd2');
+  });
+
+  it('lecture seule : pastille sans bouton de déplacement', () => {
+    setup({
+      canEdit: false,
+      opening: { status: { kind: 'closed_day' }, moveTo: { dayId: 'd2', label: 'jour 2' } },
+      onMoveToDay: vi.fn(),
+    });
+    expect(screen.getByText('Fermé ce jour')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Déplacer/ })).toBeNull();
+  });
+
+  it('visite hors des horaires : fermeture ou ouverture', () => {
+    setup({ opening: { status: { kind: 'closes_early', at: '18:30' }, moveTo: null } });
+    expect(screen.getByText('Ferme à 18 h 30')).toBeTruthy();
+  });
+
+  it('arrivée avant l’ouverture', () => {
+    setup({ opening: { status: { kind: 'opens_later', at: '10:00' }, moveTo: null } });
+    expect(screen.getByText('Ouvre à 10 h')).toBeTruthy();
+  });
 });

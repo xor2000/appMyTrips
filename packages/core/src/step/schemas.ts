@@ -50,6 +50,12 @@ export const StepCreate = z
     bookingUrl: HttpUrl.nullable().optional(),
     openingHours: z.string().max(500).nullable().optional(),
     osmRef: z.string().max(100).nullable().optional(),
+    /** Entité Wikidata du lieu (« Q123 »). */
+    wikidata: z
+      .string()
+      .regex(/^Q\d{1,12}$/)
+      .nullable()
+      .optional(),
     /** Position parmi les frères ; absente = en fin de liste. */
     position: Position.optional(),
     /** Tracé d'une randonnée : ses points donnent l'entrée et la sortie de l'étape. */
@@ -120,6 +126,11 @@ export const StepPatch = z
     bookingRef: z.string().max(200).nullable(),
     bookingUrl: HttpUrl.nullable(),
     openingHours: z.string().max(500).nullable(),
+    /** Entité Wikidata ; null l'efface (lieu renommé ou déplacé). */
+    wikidata: z
+      .string()
+      .regex(/^Q\d{1,12}$/)
+      .nullable(),
     useElevation: z.boolean(),
     /** Dossier seulement (l'API refuse sur une étape) ; null : valeur par défaut. */
     icon: StepTypeSchema.nullable(),
@@ -199,6 +210,11 @@ export interface Step {
   timezone: string | null;
   openingHours: string | null;
   osmRef: string | null;
+  /**
+   * Entité Wikidata du lieu (« Q123 »), null si inconnue. Facultatif : absent des copies hors ligne
+   * enregistrées avant.
+   */
+  wikidata?: string | null;
   bookingRef: string | null;
   bookingUrl: string | null;
   notes: string;

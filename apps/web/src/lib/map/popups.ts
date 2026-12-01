@@ -233,7 +233,12 @@ export function poiPopupContent(
   canEdit: boolean,
   handlers: AddPlaceHandlers,
 ): MapPopupContent {
-  const source = poi.source === 'geoapify' ? 'Geoapify · OpenStreetMap' : 'OpenStreetMap';
+  const source =
+    poi.source === 'geoapify'
+      ? 'Geoapify · OpenStreetMap'
+      : poi.source === 'wikidata'
+        ? 'Wikidata'
+        : 'OpenStreetMap';
   return addablePlaceContent(poi, source, added, dayLabel, canEdit, handlers);
 }
 

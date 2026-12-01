@@ -35,6 +35,22 @@ describe('POST /api/trips/:id/steps', () => {
     );
   });
 
+  it('garde l’entité Wikidata du lieu (null par défaut) et refuse une valeur invalide', async () => {
+    const t = await createTrip();
+    const snap = await addStep(t.trip.id, 1, { ...LOUVRE, dayId: null, wikidata: 'Q19675' });
+    expect(snap.steps[0].wikidata).toBe('Q19675');
+    const other = await addStep(t.trip.id, 2, { ...ORSAY, dayId: null });
+    expect(byName(other, 'Musée d’Orsay').wikidata).toBeNull();
+    const res = await call(
+      ALICE,
+      'POST',
+      `/api/trips/${t.trip.id}/steps`,
+      { ...ORSAY, dayId: null, wikidata: 'javascript:alert(1)' },
+      { 'if-match': '3' },
+    );
+    expect(res.status).toBe(400);
+  });
+
   it('ajoute une idée (sans jour)', async () => {
     const t = await createTrip();
     const snap = await addStep(t.trip.id, 1, { ...LOUVRE, dayId: null });
@@ -287,6 +303,20 @@ describe('PATCH /api/trips/:id/steps/:stepId', () => {
       notes: 'Billets coupe-file',
       bookingRef: 'AB12',
     });
+  });
+
+  it('efface l’entité Wikidata (lieu renommé ou déplacé)', async () => {
+    const t = await createTrip();
+    const snap = await addStep(t.trip.id, 1, { ...LOUVRE, dayId: null, wikidata: 'Q19675' });
+    const res = await call(
+      ALICE,
+      'PATCH',
+      `/api/trips/${t.trip.id}/steps/${snap.steps[0].id}`,
+      { name: 'Autre lieu', wikidata: null },
+      { 'if-match': '2' },
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.steps[0].wikidata).toBeNull();
   });
 
   it('recalcule le fuseau horaire quand le point change', async () => {

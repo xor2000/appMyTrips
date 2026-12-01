@@ -69,4 +69,21 @@ describe('DaySummary : contenu sous la barre', () => {
     expect(row.contains(screen.getByTestId('day-legend'))).toBe(true);
     expect(row.contains(screen.getByRole('button', { name: 'Compact' }))).toBe(true);
   });
+
+  it('compte les lieux fermés et les horaires d’ouverture dépassés', () => {
+    const calm = { ...summary, overrunMin: 0, conflictCount: 0 };
+    render(DaySummary, {
+      props: {
+        summary: calm,
+        canEdit: true,
+        onReorganize: vi.fn(),
+        opening: { closed: 1, outside: 2 },
+      },
+    });
+    expect(screen.getByRole('status').textContent).toContain(
+      '1 lieu fermé · 2 horaires d’ouverture dépassés',
+    );
+    // « Réorganiser » ne traite pas les horaires d'ouverture.
+    expect(screen.queryByRole('button', { name: 'Réorganiser' })).toBeNull();
+  });
 });

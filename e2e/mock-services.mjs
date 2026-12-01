@@ -1,4 +1,5 @@
-// Services externes factices pour les e2e (Photon, Overpass, OSRM, Transitous) :
+// Services externes factices pour les e2e (Photon, Overpass, OSRM, Transitous, Wikipédia,
+// Wikidata et son point d'accès SPARQL) :
 // réponses déterministes, sans dépendre des services réels. Ils sont appelés par le Worker, pas
 // par le navigateur.
 import { createServer } from 'node:http';
@@ -67,6 +68,78 @@ const OVERPASS_ELEMENTS = [
     tags: { name: 'Café Kitsuné', amenity: 'cafe' },
   },
 ];
+
+// Wikidata : le Louvre (entité, faits et libellés) ; toute autre entité est inconnue.
+const claim = (property, value, type = 'wikibase-entityid') => ({
+  mainsnak: { snaktype: 'value', property, datavalue: { type, value } },
+});
+const LOUVRE_ENTITY = {
+  id: 'Q19675',
+  sitelinks: { frwiki: { title: 'Musée du Louvre' } },
+  claims: {
+    P571: [claim('P571', { time: '+1793-08-10T00:00:00Z' }, 'time')],
+    P84: [claim('P84', { id: 'Q46868' })],
+    P1435: [claim('P1435', { id: 'Q10387684' })],
+    P625: [claim('P625', { latitude: 48.8606, longitude: 2.3376 }, 'globecoordinate')],
+  },
+};
+const LABELS = {
+  Q46868: 'Ieoh Ming Pei',
+  Q10387684: 'monument historique classé',
+};
+
+function wikidataApi(params) {
+  if (params.get('props') === 'labels') {
+    const ids = (params.get('ids') ?? '').split('|');
+    return {
+      entities: Object.fromEntries(
+        ids.map((id) => [id, { labels: LABELS[id] ? { fr: { value: LABELS[id] } } : {} }]),
+      ),
+    };
+  }
+  const louvre =
+    params.get('ids') === 'Q19675' ||
+    (params.get('sites') === 'frwiki' && params.get('titles') === 'Musée du Louvre');
+  return { entities: louvre ? { Q19675: LOUVRE_ENTITY } : { '-1': { missing: '' } } };
+}
+
+// Wikipédia : résumé du Louvre, et articles autour d'un point.
+const SUMMARIES = {
+  Musée_du_Louvre: {
+    title: 'Musée du Louvre',
+    extract: 'Le musée du Louvre est le plus grand musée d’art du monde.',
+    content_urls: { desktop: { page: 'https://fr.wikipedia.org/wiki/Mus%C3%A9e_du_Louvre' } },
+  },
+};
+const GEOSEARCH = {
+  query: {
+    geosearch: [
+      { title: 'Musée du Louvre', dist: 12 },
+      { title: 'Jardin des Tuileries', dist: 420 },
+    ],
+  },
+};
+
+// SPARQL : incontournables (la portée Région ajoute Versailles).
+const binding = (id, name, lat, lng, sitelinks, type, unesco = false) => ({
+  item: { type: 'uri', value: `http://www.wikidata.org/entity/${id}` },
+  itemLabel: { type: 'literal', value: name },
+  coord: { type: 'literal', value: `Point(${lng} ${lat})` },
+  sitelinks: { type: 'literal', value: String(sitelinks) },
+  type: { type: 'uri', value: `http://www.wikidata.org/entity/${type}` },
+  ...(unesco ? { unesco: { type: 'literal', value: 'true' } } : {}),
+});
+function sparql(query) {
+  const bindings = [
+    binding('Q19675', 'Musée du Louvre', 48.8606, 2.3376, 200, 'Q33506'),
+    binding('Q243', 'Tour Eiffel', 48.8584, 2.2945, 180, 'Q570116'),
+    binding('Q2981', 'Cathédrale Notre-Dame de Paris', 48.853, 2.3499, 150, 'Q2977', true),
+  ];
+  if (query.includes('wikibase:radius "80"')) {
+    bindings.push(binding('Q2946', 'Château de Versailles', 48.8049, 2.1204, 160, 'Q16560', true));
+  }
+  return { head: { vars: [] }, results: { bindings } };
+}
 
 /** Réponse Overpass : éléments dont les tags correspondent à l'une des règles de la requête. */
 function overpass(query) {
@@ -144,6 +217,20 @@ createServer(async (req, res) => {
   if (url.pathname === '/transitous/api/v5/plan') {
     return res.end(JSON.stringify({ itineraries: [], direct: [] }));
   }
+  if (url.pathname === '/wikidata/w/api.php') {
+    return res.end(JSON.stringify(wikidataApi(url.searchParams)));
+  }
+  if (url.pathname === '/sparql') {
+    return res.end(JSON.stringify(sparql(url.searchParams.get('query') ?? '')));
+  }
+  const summary = /^\/wikipedia\/fr\/api\/rest_v1\/page\/summary\/(.+)$/.exec(url.pathname);
+  if (summary) {
+    const found = SUMMARIES[decodeURIComponent(summary[1])];
+    if (found) return res.end(JSON.stringify(found));
+    res.statusCode = 404;
+    return res.end('{}');
+  }
+  if (url.pathname === '/wikipedia/fr/w/api.php') return res.end(JSON.stringify(GEOSEARCH));
   if (url.pathname === '/overpass/api/interpreter') {
     const query = new URLSearchParams(await readBody(req)).get('data') ?? '';
     return res.end(JSON.stringify(overpass(query)));

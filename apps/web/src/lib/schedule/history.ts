@@ -67,6 +67,7 @@ const STEP_FIELDS = [
   'bookingRef',
   'bookingUrl',
   'openingHours',
+  'wikidata',
   'useElevation',
   'icon',
   'color',

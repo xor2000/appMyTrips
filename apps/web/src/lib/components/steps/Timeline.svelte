@@ -2,6 +2,7 @@
   import type { ScheduledItem, Step, StayItem, TimelineItem } from '@mytrips/core';
   import type { Snippet } from 'svelte';
   import type { MenuPoint } from '#lib/steps/contextMenu.ts';
+  import type { OpeningAlert } from '#lib/trips/dayViews.ts';
   import type { DropTarget } from '#lib/steps/dnd.svelte.ts';
   import DropZone from './DropZone.svelte';
   import GroupCard from './GroupCard.svelte';
@@ -22,6 +23,10 @@
     after?: Snippet<[string]>;
     /** Horaires calculés, par clé d'étape. */
     times?: Map<string, ScheduledItem>;
+    /** Alertes d'ouverture, par clé d'étape. */
+    opening?: Map<string, OpeningAlert>;
+    /** « Déplacer au jour N » d'un lieu fermé ce jour. */
+    onMoveToDay?: (step: Step, dayId: string) => void;
     /** Taille « Compact » : étapes et dossiers au format des idées (trajets et temps libre gardés). */
     dense?: boolean;
   }
@@ -37,6 +42,8 @@
     onDrop,
     after,
     times = new Map(),
+    opening = new Map(),
+    onMoveToDay,
     dense = false,
   }: Props = $props();
 
@@ -97,6 +104,8 @@
             {dense}
             highlighted={highlighted === item.step.id}
             time={times.get(item.step.id) ?? null}
+            opening={opening.get(item.step.id) ?? null}
+            {onMoveToDay}
             {onEdit}
             {onContextMenu}
           />
@@ -111,6 +120,8 @@
             {onContextMenu}
             {after}
             {times}
+            {opening}
+            {onMoveToDay}
             {dense}
             onDropInto={(id, index) => onDrop(id, { parentId: item.group.id, index })}
           />

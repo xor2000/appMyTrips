@@ -91,6 +91,7 @@ const STEP_COLUMNS = {
   bookingRef: 'booking_ref',
   bookingUrl: 'booking_url',
   openingHours: 'opening_hours',
+  wikidata: 'wikidata',
   icon: 'icon',
   color: 'color',
 } as const;
