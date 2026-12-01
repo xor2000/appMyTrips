@@ -1482,6 +1482,12 @@
     color: var(--c);
   }
 
+  /* Info-bulle au-dessus de tout ce que dessine la carte : marqueurs (même mis en évidence),
+     pastilles WebGL, bandeaux et boutons de la carte. */
+  :global(.map-popup) {
+    z-index: 5;
+  }
+
   /* Popups de la carte, comme la référence : coins de 14 px, ombre douce, croix discrète. */
   :global(.map-popup .maplibregl-popup-content) {
     padding: 12px 14px;

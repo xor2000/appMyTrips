@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { clickMapAt } from './map-helpers';
-import { addPlaceViaMap, chooseMockPlaceByCoords } from './place-helpers';
+import { addPlaceViaMap, chooseMockPlaceByCoords, showTab } from './place-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -132,6 +132,7 @@ test('une idée se place dans un jour (onglet), et une étape retourne aux idée
     .click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await showTab(editor, 'Organisation');
   await editor.getByLabel('Jour').selectOption({ label: 'Idées (pas encore placé)' });
   await editor.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(ideas.getByTestId('step-card')).toHaveCount(1);
@@ -208,6 +209,7 @@ test('fenêtre du lieu : latitude et longitude, nouvelle position en cliquant su
   await expect(editor.getByLabel('Latitude')).toHaveValue('48.860600');
   await expect(editor.getByLabel('Longitude')).toHaveValue('2.337600');
 
+  await showTab(editor, 'Organisation');
   // La fenêtre se masque le temps du choix ; Échap l'abandonne.
   await editor.getByRole('button', { name: 'Choisir sur la carte' }).click();
   await expect(editor).toBeHidden();
@@ -266,6 +268,7 @@ test('modifier la durée et fixer une heure', async ({ page }) => {
   await page.getByRole('button', { name: /Musée du Louvre Musée/ }).click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await showTab(editor, 'Organisation');
   await editor.getByLabel('Durée sur place (min)').fill('150');
   await editor.getByLabel('Heure fixe').check();
   await editor.getByLabel('Heure', { exact: true }).fill('10:30');

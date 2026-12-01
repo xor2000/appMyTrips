@@ -59,7 +59,7 @@ function wikimedia(overrides: Partial<Record<'entity' | 'labels' | 'geo', unknow
   return fakeFetch((url) => {
     if (url.hostname === 'www.wikidata.org') {
       return json(
-        url.searchParams.get('props') === 'labels'
+        url.searchParams.get('props')?.startsWith('labels')
           ? (overrides.labels ?? LABELS)
           : (overrides.entity ?? ENTITY),
       );
@@ -102,7 +102,14 @@ describe('GET /api/wiki/about', () => {
           url: 'https://fr.wikipedia.org/wiki/Tour_m%C3%A9tallique_de_Fourvi%C3%A8re',
         },
       ],
+      description: null,
+      website: null,
+      photos: [],
+      practical: null,
+      guide: null,
     });
+    // Ni image ni catégorie Commons, ni référence OSM : aucun appel à Commons ni à Overpass.
+    expect(fetcher.mock.calls.some(([u]) => /commons|overpass/.test(u))).toBe(false);
     const geo = fetcher.mock.calls
       .map(([u]) => new URL(u))
       .find((u) => u.searchParams.get('list') === 'geosearch');
@@ -176,7 +183,7 @@ describe('GET /api/wiki/about', () => {
   it('adresses configurables (relais, services factices), liens toujours vers Wikipédia', async () => {
     const fetcher = fakeFetch((url) => {
       if (url.pathname === '/wd/w/api.php') {
-        return json(url.searchParams.get('props') === 'labels' ? LABELS : ENTITY);
+        return json(url.searchParams.get('props')?.startsWith('labels') ? LABELS : ENTITY);
       }
       if (url.pathname === '/wp/fr/api/rest_v1/page/summary/Basilique_de_Fourvi%C3%A8re') {
         return json(SUMMARY);
@@ -190,5 +197,175 @@ describe('GET /api/wiki/about', () => {
     })(ALICE, 'GET', '/api/wiki/about?ref=Q123');
     expect(res.status).toBe(200);
     expect(res.body.nearby[0].url).toMatch(/^https:\/\/fr\.wikipedia\.org\/wiki\//);
+  });
+  describe('fiche « Informations » : description, site, photos, infos pratiques, guide', () => {
+    const RICH_ENTITY = {
+      entities: {
+        Q123: {
+          ...ENTITY.entities.Q123,
+          descriptions: { fr: { value: 'basilique à Lyon' } },
+          claims: {
+            ...ENTITY.entities.Q123.claims,
+            P18: [claim('P18', 'Fourvière.jpg', 'string')],
+            P856: [claim('P856', 'https://www.fourviere.org', 'string')],
+            P373: [claim('P373', 'Basilique de Fourvière', 'string')],
+            P131: [claim('P131', { id: 'Q456' })],
+          },
+        },
+      },
+    };
+    const RICH_LABELS = {
+      entities: {
+        ...LABELS.entities,
+        Q456: { labels: { fr: { value: 'Lyon' } }, sitelinks: { frwikivoyage: { title: 'Lyon' } } },
+      },
+    };
+    const info = (title: string) => ({
+      title,
+      imageinfo: [
+        {
+          mime: 'image/jpeg',
+          url: `https://upload.wikimedia.org/${title}`,
+          thumburl: `https://upload.wikimedia.org/thumb/${title}`,
+          descriptionurl: `https://commons.wikimedia.org/wiki/${title}`,
+          extmetadata: {
+            Artist: { value: '<b>Anne</b>' },
+            LicenseShortName: { value: 'CC BY-SA 4.0' },
+          },
+        },
+      ],
+    });
+    const commons = (url: URL) =>
+      url.searchParams.get('generator') === 'categorymembers'
+        ? json({
+            query: {
+              pages: {
+                '1': info('File:Fourvière.jpg'),
+                '2': info('File:Nef.jpg'),
+                '3': info('File:Abside.jpg'),
+              },
+            },
+          })
+        : json({ query: { pages: { '1': info('File:Fourvière.jpg') } } });
+    const OSM = {
+      elements: [
+        {
+          type: 'node',
+          id: 42,
+          tags: { fee: 'no', wheelchair: 'yes', phone: '+33 4 78 25 13 01' },
+        },
+      ],
+    };
+    const isOverpass = (url: URL) =>
+      url.hostname === 'overpass-api.de' || url.hostname === 'overpass.private.coffee';
+
+    function rich(fail: { commons?: boolean; overpass?: boolean } = {}) {
+      return fakeFetch((url) => {
+        if (url.hostname === 'commons.wikimedia.org') {
+          return fail.commons ? json({}, 503) : commons(url);
+        }
+        if (isOverpass(url)) return fail.overpass ? json({}, 504) : json(OSM);
+        if (url.hostname === 'www.wikidata.org') {
+          return json(
+            url.searchParams.get('props')?.startsWith('labels') ? RICH_LABELS : RICH_ENTITY,
+          );
+        }
+        if (url.pathname.startsWith('/api/rest_v1/page/summary/')) return json(SUMMARY);
+        if (url.pathname === '/w/api.php') return json(NEARBY);
+        return json({}, 404);
+      });
+    }
+
+    it('image principale d’abord, puis catégorie sans doublon ; tags OSM ; guide de la commune', async () => {
+      const fetcher = rich();
+      const res = await wikiCaller(fetcher)(ALICE, 'GET', '/api/wiki/about?ref=Q123&osm=N42');
+      expect(res.status).toBe(200);
+      expect(res.body.description).toBe('basilique à Lyon');
+      expect(res.body.website).toBe('https://www.fourviere.org');
+      expect(res.body.photos.map((p: { title: string }) => p.title)).toEqual([
+        'File:Fourvière.jpg',
+        'File:Abside.jpg',
+        'File:Nef.jpg',
+      ]);
+      expect(res.body.photos[0]).toMatchObject({ author: 'Anne', license: 'CC BY-SA 4.0' });
+      expect(res.body.practical).toEqual({
+        openingHours: null,
+        phone: '+33 4 78 25 13 01',
+        website: null,
+        fee: 'free',
+        charge: null,
+        wheelchair: 'yes',
+        reservation: null,
+      });
+      expect(res.body.guide).toEqual({ title: 'Lyon', url: 'https://fr.wikivoyage.org/wiki/Lyon' });
+
+      const urls = fetcher.mock.calls.map(([u]) => new URL(u));
+      const category = urls.find((u) => u.searchParams.get('generator') === 'categorymembers');
+      expect(category?.searchParams.get('gcmtitle')).toBe('Category:Basilique de Fourvière');
+      expect(category?.searchParams.get('gcmtype')).toBe('file');
+      const overpass = fetcher.mock.calls.find(([u]) => isOverpass(new URL(u)));
+      expect(String(overpass?.[1]?.body)).toBe(
+        `data=${encodeURIComponent('[out:json][timeout:8];node(42);out tags;')}`,
+      );
+    });
+
+    it('Commons ou Overpass en erreur : le reste de la fiche est renvoyé', async () => {
+      const res = await wikiCaller(rich({ commons: true, overpass: true }))(
+        ALICE,
+        'GET',
+        '/api/wiki/about?ref=Q123&osm=N42',
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.photos).toEqual([]);
+      expect(res.body.practical).toBeNull();
+      expect(res.body.summary.title).toBe('Basilique de Fourvière');
+    });
+
+    it('site officiel d’OpenStreetMap quand Wikidata n’en donne pas', async () => {
+      const fetcher = fakeFetch((url) => {
+        if (isOverpass(url)) {
+          return json({ elements: [{ tags: { website: 'https://boulangerie.test' } }] });
+        }
+        if (url.pathname === '/w/api.php') return json(NEARBY);
+        return json({}, 404);
+      });
+      const res = await wikiCaller(fetcher)(
+        ALICE,
+        'GET',
+        `/api/wiki/about?name=${encodeURIComponent('Boulangerie Paul')}&lat=45.76&lng=4.82&osm=W7`,
+      );
+      expect(res.body.website).toBe('https://boulangerie.test');
+      expect(res.body.practical.website).toBe('https://boulangerie.test');
+    });
+
+    it('référence OSM invalide : 400 invalid_osm', async () => {
+      const res = await wikiCaller(rich())(
+        ALICE,
+        'GET',
+        `/api/wiki/about?ref=Q123&osm=${encodeURIComponent('N1);out;')}`,
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_osm');
+    });
+
+    it('adresse de Commons configurable', async () => {
+      const fetcher = fakeFetch((url) => {
+        if (url.pathname === '/commons/w/api.php') return commons(url);
+        if (url.hostname === 'www.wikidata.org') {
+          return json(
+            url.searchParams.get('props')?.startsWith('labels') ? RICH_LABELS : RICH_ENTITY,
+          );
+        }
+        if (url.pathname.startsWith('/api/rest_v1/page/summary/')) return json(SUMMARY);
+        if (url.pathname === '/w/api.php') return json(NEARBY);
+        return json({}, 404);
+      });
+      const res = await wikiCaller(fetcher, { COMMONS_URL: 'http://relais.test/commons' })(
+        ALICE,
+        'GET',
+        '/api/wiki/about?ref=Q123',
+      );
+      expect(res.body.photos).toHaveLength(3);
+    });
   });
 });

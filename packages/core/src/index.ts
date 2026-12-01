@@ -16,6 +16,7 @@ export * from './poi/geoapify';
 export * from './poi/rank';
 export * from './wiki/wiki';
 export * from './wiki/top';
+export * from './wiki/place';
 export * from './leg/colors';
 export * from './leg/geo';
 export * from './leg/modes';

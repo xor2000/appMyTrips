@@ -25,6 +25,9 @@ function setup(
   return props;
 }
 
+/** Onglet « Organisation » (position, planning, réservation). */
+const organisation = () => fireEvent.click(screen.getByRole('tab', { name: 'Organisation' }));
+
 describe('StepEditor', () => {
   it('pré-remplit les champs de l’étape', () => {
     setup(makeStep({ bookingRef: 'AB12', notes: 'Coupe-file' }));
@@ -42,10 +45,25 @@ describe('StepEditor', () => {
     expect((screen.getByLabelText('Jour') as HTMLSelectElement).value).toBe('d1');
   });
 
-  it('fenêtre large en deux colonnes : sections Planning, Position, Réservation et infos', () => {
+  it('deux onglets : « Le lieu » (nom, catégorie, notes, photo) puis « Organisation »', async () => {
     setup();
     const dialog = screen.getByRole('dialog', { name: 'Modifier l’étape' });
     expect(dialog.classList.contains('wide')).toBe(true);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual(['Le lieu', 'Organisation']);
+    expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+    const lieu = screen.getByRole('tabpanel', { name: 'Le lieu' });
+    expect(lieu.contains(screen.getByLabelText('Nom du lieu'))).toBe(true);
+    expect(lieu.contains(screen.getByRole('radio', { name: 'Musée' }))).toBe(true);
+    expect(lieu.contains(screen.getByLabelText('Notes'))).toBe(true);
+    expect(lieu.contains(screen.getByLabelText(/photo/))).toBe(true);
+    // Pas d'« À propos » dans la fenêtre du lieu (consultation : fiche « Informations »).
+    expect(screen.queryByText('À propos')).toBeNull();
+
+    await organisation();
+    expect(screen.getByRole('tab', { name: 'Organisation' }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
     const section = (name: string) => screen.getByRole('region', { name });
     expect(section('Planning').contains(screen.getByLabelText('Jour'))).toBe(true);
     expect(section('Planning').contains(screen.getByLabelText('Heure fixe'))).toBe(true);
@@ -53,9 +71,34 @@ describe('StepEditor', () => {
     expect(
       section('Position').contains(screen.getByRole('button', { name: 'Choisir sur la carte' })),
     ).toBe(true);
-    const infos = section('Réservation et infos complémentaires');
+    const infos = section('Réservation et horaires');
     expect(infos.contains(screen.getByLabelText('N° de réservation'))).toBe(true);
     expect(infos.contains(screen.getByLabelText('Horaires d’ouverture'))).toBe(true);
+  });
+
+  it('saisies gardées en changeant d’onglet, et toutes envoyées', async () => {
+    const props = setup();
+    await fireEvent.input(screen.getByLabelText('Nom du lieu'), { target: { value: 'Louvre' } });
+    await organisation();
+    await fireEvent.input(screen.getByLabelText('N° de réservation'), {
+      target: { value: 'ZZ9' },
+    });
+    await fireEvent.click(screen.getByRole('tab', { name: 'Le lieu' }));
+    expect((screen.getByLabelText('Nom du lieu') as HTMLInputElement).value).toBe('Louvre');
+    await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(props.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'Louvre', bookingRef: 'ZZ9' }),
+    );
+  });
+
+  it('erreur de saisie : l’onglet du champ en cause s’affiche, marqué d’une pastille', async () => {
+    setup();
+    await fireEvent.input(screen.getByLabelText('Nom du lieu'), { target: { value: ' ' } });
+    await organisation();
+    await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(screen.getByRole('alert').textContent).toBe('Le nom est obligatoire.');
+    expect(screen.getByRole('tab', { name: /Le lieu/ }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByLabelText('contient une erreur')).toBeTruthy();
   });
 
   it('photo du lieu : aperçu, remplacer (envoyée aussitôt) et retirer', async () => {
@@ -163,6 +206,9 @@ describe('StepEditor', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
     expect(props.onSave).not.toHaveBeenCalled();
     expect(screen.getByRole('alert').textContent).toMatch(/latitude/i);
+    expect(screen.getByRole('tab', { name: /Organisation/ }).getAttribute('aria-selected')).toBe(
+      'true',
+    );
   });
 
   it('nouvelle position en cliquant sur la carte : fenêtre masquée le temps du choix', async () => {
@@ -171,6 +217,7 @@ describe('StepEditor', () => {
       () => new Promise<{ lat: number; lng: number } | null>((resolve) => (place = resolve)),
     );
     const props = setup(makeStep(), pick);
+    await organisation();
     await fireEvent.click(screen.getByRole('button', { name: 'Choisir sur la carte' }));
     expect(pick).toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -184,6 +231,7 @@ describe('StepEditor', () => {
 
   it('choix sur la carte annulé : position inchangée', async () => {
     const props = setup(makeStep(), vi.fn().mockResolvedValue(null));
+    await organisation();
     await fireEvent.click(screen.getByRole('button', { name: 'Choisir sur la carte' }));
     await vi.waitFor(() => expect(screen.getByRole('dialog')).toBeTruthy());
     expect((screen.getByLabelText('Latitude') as HTMLInputElement).value).toBe('48.860600');
@@ -231,6 +279,7 @@ const HIKE = makeStep({
 describe('StepEditor · randonnée', () => {
   it('affiche distance, D+, profil, et coche le dénivelé', async () => {
     const props = setup(HIKE);
+    await organisation();
     expect(screen.getByText(/12,4 km · D\+ 620 m · D− 20 m/)).toBeTruthy();
     expect(screen.getByRole('img', { name: /Profil altimétrique/ })).toBeTruthy();
     await fireEvent.click(screen.getByLabelText('Inclure le dénivelé (+1 h / 600 m)'));
@@ -255,6 +304,7 @@ describe('StepEditor · randonnée', () => {
     const file = new File(['<gpx/>'], 'tour.gpx', { type: 'application/gpx+xml' });
     await fireEvent.change(screen.getByLabelText('Importer un GPX'), { target: { files: [file] } });
     expect(props.onImportGpx).toHaveBeenCalledWith(file);
+    await organisation();
     await fireEvent.click(screen.getByRole('button', { name: 'Retirer le GPX' }));
     expect(props.onRemoveGpx).toHaveBeenCalled();
   });
@@ -303,6 +353,29 @@ describe('StepEditor en création (bouton « Ajouter un lieu » de la carte)', (
     );
     expect((screen.getByLabelText('Jour') as HTMLSelectElement).value).toBe('d2');
     expect(screen.getByText('Rue de Rivoli, 75001 Paris')).toBeTruthy();
+    // Mêmes onglets qu'en modification.
+    expect(screen.getAllByRole('tab').map((t) => t.textContent?.trim())).toEqual([
+      'Le lieu',
+      'Organisation',
+    ]);
+  });
+
+  it('lieu venu d’Explorer : entité Wikidata et horaires repris à la création', async () => {
+    const props = create({
+      step: { ...draft(), wikidata: 'Q19675', openingHours: 'Tu-Su 09:00-18:00' },
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+    expect(props.onCreate.mock.calls[0]![0].input).toMatchObject({
+      wikidata: 'Q19675',
+      openingHours: 'Tu-Su 09:00-18:00',
+    });
+  });
+
+  it('lieu d’Explorer renommé avant l’ajout : entité Wikidata non reprise', async () => {
+    const props = create({ step: { ...draft(), wikidata: 'Q19675' } });
+    await fireEvent.input(screen.getByLabelText('Nom du lieu'), { target: { value: 'Autre' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+    expect(props.onCreate.mock.calls[0]![0].input.wikidata).toBeUndefined();
   });
 
   it('envoie l’étape complète ; la durée suit le type tant qu’elle n’est pas saisie', async () => {
@@ -447,43 +520,5 @@ describe('StepEditor en création (bouton « Ajouter un lieu » de la carte)', (
       setup(makeStep({ openingHours: 'Sa-Su 10:00-18:00' }));
       expect(screen.queryByTestId('opening-check')).toBeNull();
     });
-  });
-});
-
-describe('StepEditor : À propos (Wikipédia, Wikidata)', () => {
-  const about = {
-    wikidata: 'Q19675',
-    summary: {
-      title: 'Musée du Louvre',
-      extract: 'Le plus grand musée d’art du monde.',
-      thumbnail: null,
-      url: 'https://fr.wikipedia.org/wiki/Mus%C3%A9e_du_Louvre',
-    },
-    facts: null,
-    nearby: [],
-  };
-
-  it('section repliée : rien n’est chargé avant de l’ouvrir', async () => {
-    const loadAbout = vi.fn().mockResolvedValue(about);
-    setup(makeStep({ wikidata: 'Q19675' }), undefined, { loadAbout });
-    const toggle = screen.getByRole('button', { name: 'À propos' });
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    expect(loadAbout).not.toHaveBeenCalled();
-    await fireEvent.click(toggle);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(loadAbout).toHaveBeenCalledWith({ ref: 'Q19675' });
-    expect(await screen.findByText('Le plus grand musée d’art du monde.')).toBeTruthy();
-  });
-
-  it('sans entité Wikidata : recherche par le nom et la position', async () => {
-    const loadAbout = vi.fn().mockResolvedValue(about);
-    setup(makeStep(), undefined, { loadAbout });
-    await fireEvent.click(screen.getByRole('button', { name: 'À propos' }));
-    expect(loadAbout).toHaveBeenCalledWith({ name: 'Musée du Louvre', lat: 48.8606, lng: 2.3376 });
-  });
-
-  it('sans chargeur (hors ligne, lecture seule) : pas de section', () => {
-    setup(makeStep());
-    expect(screen.queryByRole('button', { name: 'À propos' })).toBeNull();
   });
 });

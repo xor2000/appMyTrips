@@ -29,4 +29,6 @@ export interface Bindings {
   WIKIDATA_URL?: string;
   /** Point d'accès SPARQL de Wikidata ; défaut https://query.wikidata.org/sparql. */
   WIKIDATA_SPARQL_URL?: string;
+  /** URL de Wikimedia Commons (images des lieux) ; défaut https://commons.wikimedia.org. */
+  COMMONS_URL?: string;
 }

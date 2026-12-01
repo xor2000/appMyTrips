@@ -55,7 +55,7 @@ describe('MapPopup', () => {
     const address = screen.getByText('Rue de Rivoli, 75001 Paris');
     const notes = screen.getByText('Billet coupe-file');
     expect(address.compareDocumentPosition(notes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(container.querySelector('.type-icon svg')).toBeTruthy();
+    expect(container.querySelector('.head .type-icon svg')).toBeTruthy();
   });
 
   it('sans notes ni infos : ni paragraphe ni ligne d’infos', () => {
@@ -85,29 +85,51 @@ describe('MapPopup', () => {
     expect(chip.closest('.chip')?.querySelector('svg')).toBeTruthy();
   });
 
-  it('actions : boutons dans l’ordre, principal en bouton plein', async () => {
+  it('actions : boutons dans l’ordre, style selon le ton (plein, discret, danger, doux)', async () => {
     const add = vi.fn();
     const ideas = vi.fn();
     render(MapPopup, {
       props: {
         content: content({
+          kind: 'poi',
           actions: [
-            { label: 'Ajouter à J2', icon: 'plus', primary: true, run: add },
-            { label: 'Ajouter aux idées', icon: 'plus', run: ideas },
+            { label: 'Ajouter…', icon: 'plus', tone: 'primary', run: add },
+            { label: 'Aux idées', icon: 'ideas', run: ideas },
+            { label: 'Informations', icon: 'info', tone: 'soft', run: vi.fn() },
           ],
         }),
       },
     });
     const buttons = screen.getAllByRole('button');
     expect(buttons.map((b) => b.textContent?.trim())).toEqual([
-      'Ajouter à J2',
-      'Ajouter aux idées',
+      'Ajouter…',
+      'Aux idées',
+      'Informations',
     ]);
     expect(buttons[0]!.classList.contains('btn-primary')).toBe(true);
     expect(buttons[1]!.classList.contains('btn-ghost')).toBe(true);
+    expect(buttons[2]!.classList.contains('btn-soft')).toBe(true);
     await fireEvent.click(buttons[1]!);
     expect(ideas).toHaveBeenCalled();
     expect(add).not.toHaveBeenCalled();
+  });
+
+  it('lieu (étape, hébergement, lieu découvert) : actions en tuiles ; trajet et zone : en ligne', () => {
+    const actions = [
+      { label: 'Modifier', icon: 'edit' as const, run: vi.fn() },
+      { label: 'Supprimer', icon: 'trash' as const, tone: 'danger' as const, run: vi.fn() },
+    ];
+    const { container, unmount } = render(MapPopup, {
+      props: { content: content({ kind: 'stay', actions }) },
+    });
+    expect(container.querySelector('.actions.tiles')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Supprimer' }).classList).toContain(
+      'btn-danger-ghost',
+    );
+    unmount();
+    const zone = render(MapPopup, { props: { content: content({ kind: 'zone', actions }) } });
+    expect(zone.container.querySelector('.actions.tiles')).toBeNull();
+    expect(zone.container.querySelector('.actions')).toBeTruthy();
   });
 
   it('lieu découvert : icône du type à gauche du nom, source en petit sous l’adresse', () => {
@@ -122,9 +144,10 @@ describe('MapPopup', () => {
         }),
       },
     });
-    const heading = screen.getByRole('heading', { level: 4, name: 'Musée du Louvre' });
-    expect(heading.querySelector('.type-icon svg')).toBeTruthy();
-    expect(container.querySelector('.cat')?.textContent?.trim()).toBe('Musée');
+    // Icône du type dans une tuile, à gauche de la catégorie et du nom (en colonne).
+    screen.getByRole('heading', { level: 4, name: 'Musée du Louvre' });
+    expect(container.querySelector('.head > .type-icon svg')).toBeTruthy();
+    expect(container.querySelector('.head .titles .cat')?.textContent?.trim()).toBe('Musée');
     const source = container.querySelector('.source');
     expect(source?.textContent?.trim()).toBe('Geoapify · OpenStreetMap');
     // Sous l'adresse.

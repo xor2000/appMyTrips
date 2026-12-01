@@ -38,9 +38,9 @@ test('photo d’un lieu : ajout dans la fenêtre élargie, affichage dans la pop
   await card.getByRole('button', { name: /Musée du Louvre/ }).click();
   await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
   const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
-  // Fenêtre élargie en deux colonnes, informations regroupées.
+  // Fenêtre élargie en deux onglets : la photo dans « Le lieu », la position dans « Organisation ».
   expect((await editor.boundingBox())!.width).toBeGreaterThan(800);
-  await expect(editor.getByRole('region', { name: 'Position' })).toBeVisible();
+  await expect(editor.getByRole('tab')).toHaveText(['Le lieu', 'Organisation']);
   // Image PNG de 2 × 2 px fabriquée par le navigateur (valide pour createImageBitmap).
   const dataUrl = await page.evaluate(() => {
     const canvas = document.createElement('canvas');

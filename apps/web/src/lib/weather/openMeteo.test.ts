@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { aqiLabel, createWeatherLoader, weatherLabel } from './openMeteo.ts';
+import { aqiLabel, createForecastLoader, createWeatherLoader, weatherLabel } from './openMeteo.ts';
 
 const FORECAST = {
   daily: {
@@ -99,5 +99,33 @@ describe('libellés', () => {
     expect(aqiLabel(70)).toBe('médiocre');
     expect(aqiLabel(90)).toBe('très médiocre');
     expect(aqiLabel(130)).toBe('extrêmement médiocre');
+  });
+});
+
+describe('createForecastLoader (onglet Météo de la fiche)', () => {
+  it('tous les jours de la prévision et qualité de l’air actuelle', async () => {
+    const f = fetcher();
+    const load = createForecastLoader(f as unknown as typeof fetch, () => today);
+    expect(await load(48.8606, 2.3376)).toEqual({
+      days: [
+        { date: '2026-11-29', code: 3, label: 'Couvert', tMax: 12, tMin: 4, rainChance: 10 },
+        { date: '2026-11-30', code: 61, label: 'Pluie', tMax: 10, tMin: 2, rainChance: 80 },
+      ],
+      aqi: 32,
+      aqiLabel: 'correcte',
+    });
+  });
+
+  it('mémorisé une heure par point ; échec oublié', async () => {
+    const f = fetcher();
+    const load = createForecastLoader(f as unknown as typeof fetch, () => today);
+    await load(48.8606, 2.3376);
+    await load(48.8611, 2.3379);
+    expect(f).toHaveBeenCalledTimes(2);
+    const failing = vi.fn(async () => new Response('', { status: 500 }));
+    const loadFailing = createForecastLoader(failing as unknown as typeof fetch, () => today);
+    expect(await loadFailing(1, 2)).toBeNull();
+    await loadFailing(1, 2);
+    expect(failing.mock.calls.length).toBe(4);
   });
 });

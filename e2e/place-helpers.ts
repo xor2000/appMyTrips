@@ -14,6 +14,11 @@ export function mockPlace(query: string) {
   return place;
 }
 
+/** Onglet `name` d'une fenêtre à onglets (fenêtre du lieu, fiche « Informations »). */
+export async function showTab(dialog: Locator, name: string) {
+  await dialog.getByRole('tab', { name, exact: true }).click();
+}
+
 /**
  * Fenêtre « Ajouter un lieu » ouverte : saisit les coordonnées du lieu factice `query` et les
  * valide. Le géocodage inverse factice renvoie ce lieu (nom, type, référence OSM).
@@ -40,6 +45,7 @@ export async function addPlaceViaMap(
   await chooseMockPlaceByCoords(dialog, query);
   const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
   await expect(form.getByLabel('Nom du lieu')).toHaveValue(result);
+  if (options.day !== undefined) await showTab(form, 'Organisation');
   if (options.day === 'idées') {
     await form.getByLabel(/^Jour/).selectOption({ label: 'Idées (pas encore placé)' });
   } else if (options.day !== undefined) {

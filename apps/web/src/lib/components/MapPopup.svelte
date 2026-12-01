@@ -1,5 +1,7 @@
 <script lang="ts">
   import Check from 'lucide-svelte/icons/check';
+  import Info from 'lucide-svelte/icons/info';
+  import Lightbulb from 'lucide-svelte/icons/lightbulb';
   import Pencil from 'lucide-svelte/icons/pencil';
   import Pentagon from 'lucide-svelte/icons/pentagon';
   import Plus from 'lucide-svelte/icons/plus';
@@ -13,14 +15,28 @@
 
   let { content }: Props = $props();
 
-  const ICONS = { edit: Pencil, shape: Pentagon, trash: Trash2, plus: Plus };
+  const ICONS = {
+    edit: Pencil,
+    shape: Pentagon,
+    trash: Trash2,
+    plus: Plus,
+    ideas: Lightbulb,
+    info: Info,
+  };
+  const TONES = {
+    primary: 'btn btn-primary',
+    danger: 'btn btn-danger-ghost',
+    soft: 'btn btn-soft',
+  } as const;
   const TypeIcon = $derived(content.icon ? STEP_ICONS[content.icon] : null);
+  /** Lieu (étape, idée, hébergement, lieu découvert) : actions en tuiles, à la même place partout. */
+  const tiles = $derived(content.kind !== 'leg' && content.kind !== 'zone');
   /** Météo du lieu, demandée une fois à l'ouverture (rien si le service ne répond pas). */
   const weather = $derived(content.weather?.());
 </script>
 
-<!-- Popup de la carte, comme la maquette de référence : catégorie, nom (avec l'icône du type pour
-     un lieu), adresse, notes, source, infos, actions. -->
+<!-- Info-bulle unique de la carte : icône du type en tuile à gauche de la catégorie et du nom,
+     adresse, notes, météo, source, infos, actions (trois tuiles pour un lieu). -->
 <div
   class="map-popup-body"
   data-testid={`${content.kind}-popup`}
@@ -29,12 +45,15 @@
   {#if content.photo}
     <img class="photo" src={content.photo} alt={content.title} loading="lazy" />
   {/if}
-  <div class="cat">{content.category}</div>
-  <h4>
+  <div class="head">
     {#if TypeIcon}
-      <span class="type-icon" aria-hidden="true"><TypeIcon size={13} strokeWidth={2.4} /></span>
-    {/if}{content.title}
-  </h4>
+      <span class="type-icon" aria-hidden="true"><TypeIcon size={19} strokeWidth={2.2} /></span>
+    {/if}
+    <div class="titles">
+      <div class="cat">{content.category}</div>
+      <h4>{content.title}</h4>
+    </div>
+  </div>
   {#if content.address}
     <p class="notes address">{content.address}</p>
   {/if}
@@ -69,15 +88,15 @@
     </div>
   {/if}
   {#if content.actions.length > 0}
-    <div class="actions">
+    <div class="actions" class:tiles>
       {#each content.actions as action (action.label)}
         {@const Icon = ICONS[action.icon]}
         <button
           type="button"
-          class={action.primary ? 'btn btn-primary' : 'btn btn-ghost'}
+          class={action.tone ? TONES[action.tone] : 'btn btn-ghost'}
           onclick={action.run}
         >
-          <Icon size={14} aria-hidden="true" />{action.label}
+          <Icon size={tiles ? 16 : 14} aria-hidden="true" />{action.label}
         </button>
       {/each}
     </div>
@@ -86,8 +105,8 @@
 
 <style>
   .map-popup-body {
-    min-width: 200px;
-    max-width: 260px;
+    min-width: 220px;
+    max-width: 280px;
     line-height: 1.35;
   }
 
@@ -107,22 +126,33 @@
     color: var(--muted);
   }
 
-  .cat {
+  /* Icône en tuile teintée à gauche ; catégorie et nom en colonne, centrés sur l'icône ; marge à
+     droite pour la croix de fermeture. */
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     padding-right: 22px;
-    color: var(--pc, var(--accent));
+  }
+
+  .titles {
+    min-width: 0;
+  }
+
+  .cat {
+    color: color-mix(in srgb, var(--pc, var(--accent)) 82%, var(--fg));
     font: 800 10.5px var(--font-display);
     letter-spacing: 0.05em;
     text-transform: uppercase;
   }
 
   h4 {
-    display: flex;
-    align-items: center;
-    gap: 7px;
     margin: 1px 0 0;
     color: var(--fg);
     font: 800 15px var(--font-display);
+    line-height: 1.2;
     letter-spacing: -0.01em;
+    overflow-wrap: anywhere;
   }
 
   .type-icon {
@@ -130,15 +160,15 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--pc, var(--accent));
-    color: var(--marker-ring);
+    width: 38px;
+    height: 38px;
+    border-radius: var(--icon-radius);
+    background: color-mix(in srgb, var(--pc, var(--accent)) var(--icon-tint), var(--surface));
+    color: var(--pc, var(--accent));
   }
 
   .notes {
-    margin: 7px 0 0;
+    margin: 8px 0 0;
     color: var(--muted);
     font-size: 12.5px;
     white-space: pre-wrap;
@@ -196,5 +226,19 @@
     padding: 0 10px;
     font-size: 12px;
     white-space: nowrap;
+  }
+
+  /* Lieu : trois tuiles égales, icône au-dessus du libellé (cible d'au moins 44 px). */
+  .actions.tiles {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .actions.tiles .btn {
+    flex-direction: column;
+    gap: 3px;
+    height: 48px;
+    padding: 0 4px;
+    font-size: 11.5px;
   }
 </style>

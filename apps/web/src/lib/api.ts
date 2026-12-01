@@ -474,15 +474,25 @@ export async function topPlaces(
 }
 
 /** Lieu à décrire : article lié (« Q123 » ou « langue:titre »), sinon nom et position. */
-export type AboutQuery = { ref: string } | { name: string; lat: number; lng: number };
+/**
+ * Lieu à décrire : article ou entité (`ref`), sinon nom et position ; `osm` (« N123 ») ajoute les
+ * informations pratiques d'OpenStreetMap.
+ */
+export type AboutQuery = ({ ref: string } | { name: string; lat: number; lng: number }) & {
+  osm?: string;
+};
 
-/** « À propos » d'un lieu : résumé Wikipédia, faits Wikidata, articles proches. */
+/**
+ * Ce que l'on sait d'un lieu : résumé Wikipédia, faits et images Wikidata, articles proches,
+ * informations pratiques, guide Wikivoyage.
+ */
 export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): Promise<PlaceAbout> {
   const params = new URLSearchParams(
     'ref' in query
       ? { ref: query.ref }
       : { name: query.name, lat: String(query.lat), lng: String(query.lng) },
   );
+  if (query.osm) params.set('osm', query.osm);
   return request<PlaceAbout>(fetcher, `/api/wiki/about?${params}`);
 }
 

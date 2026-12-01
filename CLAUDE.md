@@ -143,13 +143,19 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - **E2E et services externes** : Photon et Overpass sont appelés par le Worker, pas par le
   navigateur (une interception Playwright ne les voit pas). Playwright lance des services factices
   (`e2e/mock-services.mjs`, port 8798) et passe `PHOTON_URL`, `OVERPASS_URLS`, `WIKIPEDIA_URL`
-  (modèle avec `{lang}`), `WIKIDATA_URL` et `WIKIDATA_SPARQL_URL` à `wrangler dev` (Wikipédia,
-  Wikidata et SPARQL aussi appelés par le Worker). Pour un seul fichier e2e :
+  (modèle avec `{lang}`), `WIKIDATA_URL`, `WIKIDATA_SPARQL_URL` et `COMMONS_URL` à `wrangler dev`
+  (Wikipédia, Wikidata, SPARQL et Commons aussi appelés par le Worker ; images Commons factices
+  servies par `/img/`). Pour un seul fichier e2e :
   `pnpm exec playwright test e2e/x.spec.ts` (`pnpm test:e2e -- x.spec.ts` lance toute la suite).
   Après un glisser-déposer, attendre que le résultat soit affiché avant l'action suivante.
 - **Ajout d'un trajet (timeline « Liste »)** : sans trajet, la barre « + trajet » est masquée et
   sans `pointer-events` hors survol. En e2e, survoler la tuile (`tile.hover()`) avant de cliquer un
   mode, sinon le clic n'atteint jamais le bouton.
+- **Fenêtres à onglets** (fenêtre du lieu, fiche « Informations » ; `Tabs` et `TabPanel`) : les
+  panneaux masqués restent montés. En e2e, `fill`, `check`, `selectOption` et les clics exigent un
+  champ visible : afficher d'abord l'onglet (`showTab(dialog, 'Organisation')` de
+  `e2e/place-helpers.ts`) ; `toHaveValue` lit aussi un champ masqué. En test unitaire,
+  `getByRole` ignore les panneaux masqués (`getByLabelText` non).
 - **Choix exclusifs des fenêtres** (`.seg`, `.cat-grid`, `.swatches` de `controls.css`) : boutons radio
   masqués (`visually-hidden`) dans leur libellé. En e2e, cliquer le libellé (`getByText('Vélo', { exact:
 true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton radio masqué est
