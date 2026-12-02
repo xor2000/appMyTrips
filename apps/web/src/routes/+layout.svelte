@@ -4,19 +4,16 @@
   import '#lib/styles/global.css';
   import '#lib/styles/controls.css';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { pwaInfo } from 'virtual:pwa-info';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import AppHeader from '#lib/components/AppHeader.svelte';
   import TripFormDialog, { type TripFormValues } from '#lib/components/TripFormDialog.svelte';
   import TripSwitcher from '#lib/components/TripSwitcher.svelte';
-  import UpdatePrompt from '#lib/components/UpdatePrompt.svelte';
   import { createTrip, fetchSession, setUnauthorizedHandler } from '#lib/api.ts';
   import { isPublicPath, loginUrl } from '#lib/auth/next.ts';
   import { session } from '#lib/auth/session.svelte.ts';
   import { summaryFromSnapshot } from '#lib/home.ts';
-  import { connection } from '#lib/offline/connection.svelte.ts';
   import { pageHeader } from '#lib/page-header.svelte.ts';
   import {
     refreshTripList,
@@ -27,10 +24,9 @@
 
   let { children }: { children: Snippet } = $props();
 
-  let needRefresh = $state(false);
   /** Voyage ouvert (page voyage), pour la liste déroulante de l'en-tête. */
   const currentTripId = $derived(page.route.id === '/trips/[id]' ? (page.params.id ?? null) : null);
-  /** Choix du voyage dans l'en-tête : pages du compte, liste connue (session ou copie). */
+  /** Choix du voyage dans l'en-tête : pages du compte, liste connue. */
   const showTrips = $derived(
     !isPublicPath(page.url.pathname) && (session.me !== null || tripList.trips.length > 0),
   );
@@ -47,8 +43,6 @@
     await goto(resolve('/trips/[id]', { id: snapshot.trip.id }));
   }
 
-  let updateSW: ((reload?: boolean) => Promise<void>) | undefined;
-
   /** Session absente ou expirée : vers la connexion, en gardant la page où revenir. */
   function toLogin() {
     session.me = null;
@@ -62,32 +56,19 @@
 
   onMount(() => {
     setUnauthorizedHandler(toLogin);
-    // Hors ligne (état inconnu), on reste sur la page : les copies restent consultables.
+    // API injoignable (état inconnu) : on reste sur la page ; la liste affiche son erreur.
     fetchSession().then((s) => {
       if (s.state === 'signed-in') session.me = s.me;
       else if (s.state === 'signed-out') toLogin();
-      // Hors ligne : la copie de la liste des voyages reste consultable.
       else refreshTripList();
     });
-    // Au retour du réseau : liste fraîche.
-    const stopReconnect = connection.onReconnect(() => {
-      if (session.me) refreshTripList();
-    });
-
-    // Enregistrement du service worker (build uniquement : pwaInfo est indéfini en dev),
-    // avec invite de mise à jour. Le manifeste est lié en dur dans app.html.
-    if (pwaInfo) {
-      import('virtual:pwa-register').then(({ registerSW }) => {
-        updateSW = registerSW({
-          immediate: true,
-          onNeedRefresh: () => (needRefresh = true),
-        });
-      });
+    // Copies hors ligne des anciennes versions (IndexedDB d'idb-keyval) : effacées de l'appareil.
+    try {
+      indexedDB.deleteDatabase('keyval-store');
+    } catch {
+      // Stockage indisponible (navigation privée) : rien à effacer.
     }
-    return () => {
-      setUnauthorizedHandler(null);
-      stopReconnect();
-    };
+    return () => setUnauthorizedHandler(null);
   });
 </script>
 
@@ -97,7 +78,7 @@
     currentId={currentTripId}
     onSelect={(id) => goto(resolve('/trips/[id]', { id }))}
     onSettings={pageHeader.settings ?? undefined}
-    onCreate={connection.online ? () => (tripList.creating = true) : undefined}
+    onCreate={() => (tripList.creating = true)}
   />
 {/snippet}
 
@@ -111,12 +92,6 @@
 {#if tripList.creating}
   <TripFormDialog onSubmit={createAndOpen} onClose={() => (tripList.creating = false)} />
 {/if}
-
-<UpdatePrompt
-  {needRefresh}
-  onReload={() => updateSW?.(true)}
-  onDismiss={() => (needRefresh = false)}
-/>
 
 <style>
   .app {

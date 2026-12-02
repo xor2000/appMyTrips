@@ -50,7 +50,7 @@
   let departAt = $state(start.departAt ?? '');
   let bookingRef = $state(start.bookingRef ?? '');
   let notes = $state(start.notes);
-  /** Couleur choisie ; null : automatique (absente d'un ancien cache hors ligne : automatique). */
+  /** Couleur choisie ; null : automatique (absente d'une version antérieure : automatique). */
   const startColor = start.color ?? null;
   let color = $state<number | null>(startColor);
   let error = $state<string | null>(null);

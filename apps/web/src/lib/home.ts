@@ -28,8 +28,8 @@ export function groupTrips(trips: TripSummary[], today: string): TripGroups {
 }
 
 /**
- * Ligne de liste complète : une copie hors ligne enregistrée avant l'ajout des illustrations et des
- * chiffres n'a pas ces champs, et peut encore porter une ancienne photo (`cover`), oubliée.
+ * Ligne de liste complète : une réponse d'une version antérieure (avant l'ajout des illustrations
+ * et des chiffres) n'a pas ces champs, et peut encore porter une ancienne photo (`cover`), oubliée.
  */
 export function normalizeTripSummary(trip: TripSummary): TripSummary {
   const copy: TripSummary & { cover?: unknown } = { ...trip };
@@ -43,7 +43,7 @@ export function normalizeTripSummary(trip: TripSummary): TripSummary {
   };
 }
 
-/** Ligne de liste calculée depuis un voyage complet, comme le fait l'API (copie hors ligne). */
+/** Ligne de liste calculée depuis un voyage complet, comme le fait l'API. */
 export function summaryFromSnapshot(snapshot: TripSnapshot): TripSummary {
   const dateOf = new Map(snapshot.days.map((d) => [d.id, d.date]));
   const placed = snapshot.steps

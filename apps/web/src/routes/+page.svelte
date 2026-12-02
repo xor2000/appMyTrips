@@ -3,8 +3,6 @@
   import { resolve } from '$app/paths';
   import { todayIso } from '#lib/format.ts';
   import { pickStartTrip, readLastTrip } from '#lib/home.ts';
-  import OfflineBanner from '#lib/components/offline/OfflineBanner.svelte';
-  import { connection } from '#lib/offline/connection.svelte.ts';
   import { tripList } from '#lib/trips/tripList.svelte.ts';
 
   // Plus de page d'accueil : « / » ouvre le dernier voyage consulté (voir pickStartTrip). Les
@@ -29,20 +27,15 @@
   {#if tripList.status === 'error'}
     <p class="form-error" role="alert">{tripList.error}</p>
   {:else if tripList.status === 'ready' && !start}
-    {#if !connection.online}
-      <OfflineBanner savedAt={tripList.savedAt} />
-    {/if}
     <div class="empty">
       <h1>Aucun voyage pour l’instant</h1>
       <p>
         Crée ton premier voyage : choisis un nom et une période, puis ajoute tes étapes jour par
         jour.
       </p>
-      {#if connection.online}
-        <button type="button" class="btn btn-primary" onclick={() => (tripList.creating = true)}>
-          Créer un voyage
-        </button>
-      {/if}
+      <button type="button" class="btn btn-primary" onclick={() => (tripList.creating = true)}>
+        Créer un voyage
+      </button>
     </div>
   {:else}
     <p class="muted">Ouverture du voyage…</p>

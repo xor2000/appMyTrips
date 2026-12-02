@@ -90,6 +90,14 @@ export class ApiError extends Error {
   }
 }
 
+/** Serveur injoignable (échec réseau de `fetch`, et non une réponse d'erreur de l'API). */
+export class NetworkError extends Error {
+  constructor(cause: unknown) {
+    super('Connexion impossible : le serveur ne répond pas.', { cause });
+    this.name = 'NetworkError';
+  }
+}
+
 async function request<T>(fetcher: Fetcher, path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('accept', 'application/json');
@@ -97,7 +105,13 @@ async function request<T>(fetcher: Fetcher, path: string, init: RequestInit = {}
   if (init.body !== undefined && !headers.has('content-type')) {
     headers.set('content-type', 'application/json');
   }
-  const res = await fetcher(path, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetcher(path, { ...init, headers });
+  } catch (e) {
+    // `fetch` ne lève une TypeError que pour un échec réseau : message en français.
+    throw e instanceof TypeError ? new NetworkError(e) : e;
+  }
   if (!res.ok) {
     let body: Record<string, unknown> = {};
     try {
@@ -113,7 +127,7 @@ async function request<T>(fetcher: Fetcher, path: string, init: RequestInit = {}
   return (await res.json()) as T;
 }
 
-/** État de la session : connecté, non connecté (401), ou inconnu (hors ligne, API muette). */
+/** État de la session : connecté, non connecté (401), ou inconnu (réseau en panne, API muette). */
 export type SessionState =
   { state: 'signed-in'; me: Me } | { state: 'signed-out' } | { state: 'unknown' };
 

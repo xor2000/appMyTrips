@@ -101,7 +101,7 @@ describe('LegEditor', () => {
     expect(props.onSave).toHaveBeenCalledWith({ color: null });
   });
 
-  it('trajet d’un ancien cache hors ligne (sans couleur) : automatique, rien à enregistrer', async () => {
+  it('trajet d’une version antérieure (sans couleur) : automatique, rien à enregistrer', async () => {
     const leg = { ...makeLeg() } as Partial<ReturnType<typeof makeLeg>>;
     delete leg.color;
     const props = setup(leg as ReturnType<typeof makeLeg>);

@@ -381,7 +381,7 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     expect(screen.queryByText(/Informations en ligne indisponibles/)).toBeNull();
   });
 
-  it('hors ligne (sans chargeur) : aucune recherche, fiche du voyage seule, sans onglets', () => {
+  it('sans chargeur : aucune recherche, fiche du voyage seule, sans onglets', () => {
     render(PlaceInfoDialog, {
       props: { subject: subject({ openingHours: 'Mo-Fr 09:00-12:00' }), onClose: vi.fn() },
     });

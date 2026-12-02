@@ -18,27 +18,6 @@ test('une route inconnue du front renvoie la SPA (fallback)', async ({ page }) =
   await expect(page.getByRole('link', { name: /mytrips/i })).toBeVisible();
 });
 
-test('le manifeste PWA est servi', async ({ request }) => {
-  const res = await request.get('/manifest.webmanifest');
-  expect(res.ok()).toBe(true);
-  const manifest = await res.json();
-  expect(manifest.name).toBe('MyTrips');
-  expect(manifest.display).toBe('standalone');
-  const sizes = manifest.icons.map((i: { sizes: string }) => i.sizes);
-  expect(sizes).toEqual(expect.arrayContaining(['192x192', '512x512']));
-});
-
-test('le service worker est enregistré et actif', async ({ page }) => {
-  await page.goto('/');
-  // `ready` se résout dès que le SW est « activating » : attendre l'état final. Le précache
-  // (~1,6 Mo avec MapLibre) peut prendre plus de 5 s quand les tests tournent en parallèle.
-  await expect
-    .poll(() => page.evaluate(async () => (await navigator.serviceWorker.ready).active?.state), {
-      timeout: 20_000,
-    })
-    .toBe('activated');
-});
-
 test('/api/health répond sur la même origine', async ({ request }) => {
   const res = await request.get('/api/health');
   expect(res.status()).toBe(200);

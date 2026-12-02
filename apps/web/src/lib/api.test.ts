@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  NetworkError,
   ApiError,
   applyBatch,
   deleteGpx,
@@ -70,7 +71,14 @@ describe('fetchSession', () => {
     });
   });
 
-  it('réseau en panne ou réponse inattendue : état inconnu (hors ligne)', async () => {
+  it('réseau en panne : erreur `NetworkError` au message en français', async () => {
+    const down = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    const error = await listTrips(down).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(NetworkError);
+    expect((error as Error).message).toBe('Connexion impossible : le serveur ne répond pas.');
+  });
+
+  it('réseau en panne ou réponse inattendue : état inconnu', async () => {
     expect(await fetchSession(vi.fn().mockRejectedValue(new TypeError('offline')))).toEqual({
       state: 'unknown',
     });
