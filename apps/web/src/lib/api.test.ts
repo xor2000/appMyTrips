@@ -341,7 +341,9 @@ describe('découverte de lieux', () => {
 
   it('charge « À propos » d’un lieu par son article, ou par son nom et sa position', async () => {
     const fetcher = json(200, { wikidata: 'Q1' });
-    expect(await placeAbout({ ref: 'fr:Musée du Louvre' }, fetcher)).toEqual({ wikidata: 'Q1' });
+    expect(await placeAbout({ ref: 'fr:Musée du Louvre' }, fetcher)).toMatchObject({
+      wikidata: 'Q1',
+    });
     expect(firstCall(fetcher)[0]).toBe('/api/wiki/about?ref=fr%3AMus%C3%A9e+du+Louvre');
     const byName = json(200, { wikidata: null });
     await placeAbout({ name: 'Louvre', lat: 48.86, lng: 2.33 }, byName);
@@ -349,6 +351,21 @@ describe('découverte de lieux', () => {
     const withOsm = json(200, { wikidata: null });
     await placeAbout({ ref: 'Q1', osm: 'N12' }, withOsm);
     expect(firstCall(withOsm)[0]).toBe('/api/wiki/about?ref=Q1&osm=N12');
+  });
+
+  it('réponse d’une version antérieure (cache HTTP du navigateur) : champs absents complétés', async () => {
+    const old = { wikidata: 'Q1', summary: null, facts: null };
+    expect(await placeAbout({ ref: 'Q1' }, json(200, old))).toEqual({
+      wikidata: 'Q1',
+      summary: null,
+      facts: null,
+      nearby: [],
+      description: null,
+      website: null,
+      photos: [],
+      practical: null,
+      guide: null,
+    });
   });
 });
 

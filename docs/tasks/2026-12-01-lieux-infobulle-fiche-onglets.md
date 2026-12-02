@@ -133,6 +133,17 @@ nom en colonne) ; pas de bouton « Modifier » dans la fiche.
 - Les tests des corrections de revue ont été écrits avec les corrections (pas vus en échec
   avant).
 
+## Correctif du 02/12 : page d'erreur 500 sur la fiche
+
+- Constaté en production : « Explorer la zone », « Incontournables », un lieu, puis
+  « Informations » affichait la page d'erreur 500 de SvelteKit
+  (`Cannot read properties of undefined (reading 'length')`).
+- Cause : `GET /api/wiki/about` répond avec `cache-control: private, max-age=86400`. Le
+  navigateur a resservi une réponse de la version précédente, déjà demandée par le détail
+  d'Explorer, sans `photos` ; la fiche lisait `known?.photos.length`.
+- Correction : `placeAbout` (`apps/web/src/lib/api.ts`) complète les champs absents par leurs
+  valeurs par défaut (test dans `api.test.ts`, vu en échec avant la correction).
+
 ## Reste à faire
 
 - Contrôle manuel contre les vrais Wikipédia, Wikidata, Commons et Overpass.

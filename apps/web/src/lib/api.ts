@@ -493,8 +493,23 @@ export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): P
       : { name: query.name, lat: String(query.lat), lng: String(query.lng) },
   );
   if (query.osm) params.set('osm', query.osm);
-  return request<PlaceAbout>(fetcher, `/api/wiki/about?${params}`);
+  const about = await request<Partial<PlaceAbout>>(fetcher, `/api/wiki/about?${params}`);
+  // La réponse est gardée 24 h par le navigateur (`cache-control`) : une réponse d'une version
+  // antérieure de l'API n'a pas les champs ajoutés depuis, que la fiche lit sans précaution.
+  return { ...ABOUT_DEFAULTS, ...about };
 }
+
+const ABOUT_DEFAULTS: PlaceAbout = {
+  wikidata: null,
+  summary: null,
+  facts: null,
+  nearby: [],
+  description: null,
+  website: null,
+  photos: [],
+  practical: null,
+  guide: null,
+};
 
 /** Crée (ou remplace) le trajet d'une paire d'étapes consécutives. */
 export function createLeg(
