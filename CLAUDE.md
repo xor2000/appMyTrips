@@ -159,7 +159,9 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   panneaux masqués restent montés. En e2e, `fill`, `check`, `selectOption` et les clics exigent un
   champ visible : afficher d'abord l'onglet (`showTab(dialog, 'Organisation')` de
   `e2e/place-helpers.ts`) ; `toHaveValue` lit aussi un champ masqué. En test unitaire,
-  `getByRole` ignore les panneaux masqués (`getByLabelText` non).
+  `getByRole` ignore les panneaux masqués (`getByLabelText` non). La fiche « Informations » n'a
+  d'onglets que pour un contenu long (au moins trois rubriques dont une longue) : un test sur un lieu
+  peu renseigné cherche le texte dans la fenêtre, sans `showTab`.
 - **Choix exclusifs des fenêtres** (`.seg`, `.cat-grid`, `.swatches` de `controls.css`) : boutons radio
   masqués (`visually-hidden`) dans leur libellé. En e2e, cliquer le libellé (`getByText('Vélo', { exact:
 true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton radio masqué est

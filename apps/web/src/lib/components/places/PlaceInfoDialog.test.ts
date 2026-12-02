@@ -129,20 +129,105 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     );
   });
 
-  it('Présentation : description, notes, particularités, site officiel, localisation', async () => {
-    const props = open();
+  it('Présentation : description, notes, particularités', async () => {
+    open();
     await screen.findByText('Basilique à Lyon');
-    expect(screen.getByText('Monter en funiculaire')).toBeTruthy();
     const pres = screen.getByRole('tabpanel', { name: 'Présentation' });
+    expect(within(pres).getByText('Monter en funiculaire')).toBeTruthy();
     expect(within(pres).getByText('Patrimoine mondial')).toBeTruthy();
     expect(within(pres).getByText('Néo-byzantin')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /Site officiel/ }).getAttribute('href')).toBe(
-      'https://www.fourviere.org',
-    );
-    expect(screen.getByText('8 place de Fourvière, Lyon')).toBeTruthy();
-    expect(screen.getByText('45.762300, 4.822500')).toBeTruthy();
-    await fireEvent.click(screen.getByRole('button', { name: 'Centrer sur la carte' }));
+    // Plus d'encart « Localisation » : l'adresse est dans l'en-tête.
+    expect(within(pres).queryByText('Localisation')).toBeNull();
+  });
+
+  it('en-tête : catégorie et adresse, puis Centrer sur la carte, OpenStreetMap, Site officiel', async () => {
+    const props = open();
+    await screen.findByText('Basilique à Lyon');
+    const dialog = screen.getByRole('dialog', { name: 'Basilique de Fourvière' });
+    const head = dialog.querySelector('.head') as HTMLElement;
+    expect(head.textContent).toContain('Monument · J2');
+    expect(head.textContent).toContain('8 place de Fourvière, Lyon');
+    expect(
+      within(head)
+        .getByRole('link', { name: /Site officiel/ })
+        .getAttribute('href'),
+    ).toBe('https://www.fourviere.org');
+    expect(
+      within(head)
+        .getByRole('link', { name: /OpenStreetMap/ })
+        .getAttribute('href'),
+    ).toContain('mlat=45.7623');
+    await fireEvent.click(within(head).getByRole('button', { name: 'Centrer sur la carte' }));
     expect(props.onCenter).toHaveBeenCalled();
+  });
+
+  it('sources dans le pied, à côté de « Fermer »', async () => {
+    open();
+    await screen.findByText('Basilique à Lyon');
+    const close = screen.getByRole('button', { name: 'Fermer' });
+    expect(close.parentElement?.textContent).toContain('Sources : Wikipédia');
+  });
+
+  it('Présentation sans contenu : pas d’onglet, le premier onglet rempli est affiché', async () => {
+    open(subject({ notes: '' }), {
+      ...ABOUT,
+      description: null,
+      facts: { ...ABOUT.facts!, heritage: [], styles: [] },
+    });
+    await vi.waitFor(() => expect(tabNames()).toContain('Histoire'));
+    expect(tabNames()).not.toContain('Présentation');
+    expect(screen.getByRole('tab', { selected: true }).textContent?.trim()).toBe('Histoire');
+  });
+
+  it('peu de contenu : pas d’onglets, sections à la suite, fenêtre resserrée', async () => {
+    open(subject({ notes: '', durationMin: 120 }), EMPTY_ABOUT);
+    expect(await screen.findByText('2 h')).toBeTruthy();
+    expect(await screen.findByText(/Ensoleillé/)).toBeTruthy();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.getByRole('dialog').classList.contains('medium')).toBe(true);
+  });
+
+  it('contenu court mais varié : pas d’onglets, deux colonnes', async () => {
+    open(subject({ notes: '' }), {
+      ...EMPTY_ABOUT,
+      description: 'place monumentale',
+      nearby: ABOUT.nearby,
+      practical: { ...ABOUT.practical!, openingHours: null },
+    });
+    expect(await screen.findByText('Place monumentale')).toBeTruthy();
+    await screen.findByText(/Ensoleillé/);
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    const col = (text: string) =>
+      screen.getByText(text).closest('[data-col]')?.getAttribute('data-col');
+    expect(col('Entrée gratuite')).toBe('side');
+    expect(col('Place monumentale')).toBe('main');
+    expect(col('Tour métallique')).toBe('main');
+  });
+
+  it('chargement : squelette à la place du contenu, message pour les lecteurs d’écran', () => {
+    render(PlaceInfoDialog, {
+      props: {
+        subject: subject(),
+        loadAbout: () => new Promise<PlaceAbout>(() => {}),
+        onClose: vi.fn(),
+      },
+    });
+    expect(screen.getByRole('status').textContent).toContain('Chargement des informations');
+    expect(screen.getByTestId('info-skeleton')).toBeTruthy();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    expect(screen.queryByText('Monter en funiculaire')).toBeNull();
+  });
+
+  it('chargement dès l’ouverture : le focus initial ne tombe pas sur un élément retiré', () => {
+    render(PlaceInfoDialog, {
+      props: {
+        subject: subject({ photoUrl: '/api/photo/1' }),
+        loadAbout: () => new Promise<PlaceAbout>(() => {}),
+        onClose: vi.fn(),
+      },
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.isConnected).toBe(true);
   });
 
   it('Histoire : repères Wikidata, résumé Wikipédia avec son lien, articles proches', async () => {
@@ -160,6 +245,10 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     ).toBe('https://fr.wikipedia.org/wiki/Basilique_de_Fourvi%C3%A8re');
     expect(within(panel).getByRole('link', { name: 'Tour métallique' })).toBeTruthy();
     expect(within(panel).getByText('210 m')).toBeTruthy();
+    // « À voir autour » sous les repères, dans la colonne étroite : colonnes équilibrées.
+    const side = within(panel).getByText('Pierre Bossan').closest('[data-col]');
+    expect(side?.getAttribute('data-col')).toBe('side');
+    expect(side?.contains(within(panel).getByText('Tour métallique'))).toBe(true);
   });
 
   it('Photos : votre photo d’abord, images Commons créditées, agrandies au clic', async () => {
@@ -246,6 +335,17 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     expect(within(panel).getAllByRole('listitem')).toHaveLength(3);
   });
 
+  it('page sans onglets, jour prévu hors prévisions : 4 jours seulement', async () => {
+    const day = (date: string) => ({ ...FORECAST.days[0]!, date });
+    const days = ['2026-04-13', '2026-04-14', '2026-04-15', '2026-04-16', '2026-04-17'].map(day);
+    open(subject({ notes: '', durationMin: 60, weatherDate: '2026-04-01' }), EMPTY_ABOUT, {
+      ...FORECAST,
+      days,
+    });
+    await screen.findByText('1 h');
+    await vi.waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(4));
+  });
+
   it('plusieurs numéros de téléphone : appel du premier', async () => {
     open(
       subject(),
@@ -259,24 +359,37 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     );
   });
 
-  it('rien d’inventé : sans données en ligne, seuls les onglets utiles', async () => {
+  it('rien d’inventé : sans données, ni onglet ni section, un message sobre', async () => {
     open(subject({ notes: '' }), EMPTY_ABOUT, null);
-    await vi.waitFor(() => expect(screen.queryByRole('status')).toBeNull());
-    expect(tabNames()).toEqual(['Présentation']);
+    expect(await screen.findByText('Aucune autre information sur ce lieu.')).toBeTruthy();
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
     expect(screen.queryByRole('link', { name: /Site officiel/ })).toBeNull();
   });
 
-  it('service en erreur : message, le reste de la fiche reste affiché', async () => {
-    open(subject(), new Error('502'), null);
+  it('service en erreur : message et « Réessayer », le reste de la fiche reste affiché', async () => {
+    const props = open(subject(), new Error('502'), null);
     expect(await screen.findByText(/Informations en ligne indisponibles/)).toBeTruthy();
     expect(screen.getByText('Monter en funiculaire')).toBeTruthy();
+    props.loadAbout.mockImplementation(() => Promise.resolve(ABOUT));
+    const retry = screen.getByRole('button', { name: 'Réessayer' });
+    retry.focus();
+    await fireEvent.click(retry);
+    // Le bouton disparaît : le focus reste dans la fenêtre.
+    expect(screen.getByRole('dialog').contains(document.activeElement as Node | null)).toBe(true);
+    expect(await screen.findByText('Basilique à Lyon')).toBeTruthy();
+    expect(props.loadAbout).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Informations en ligne indisponibles/)).toBeNull();
   });
 
-  it('hors ligne (sans chargeur) : aucune recherche, fiche du voyage seule', () => {
+  it('hors ligne (sans chargeur) : aucune recherche, fiche du voyage seule, sans onglets', () => {
     render(PlaceInfoDialog, {
       props: { subject: subject({ openingHours: 'Mo-Fr 09:00-12:00' }), onClose: vi.fn() },
     });
-    expect(tabNames()).toEqual(['Présentation', 'Infos pratiques']);
+    expect(screen.queryAllByRole('tab')).toHaveLength(0);
+    // Région d'annonce permanente, vide hors chargement.
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(screen.getByText('Monter en funiculaire')).toBeTruthy();
+    expect(screen.getByRole('row', { name: /Lundi/ }).textContent).toContain('09:00–12:00');
   });
 
   it('Fermer : ferme la fiche', async () => {

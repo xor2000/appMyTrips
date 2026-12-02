@@ -21,10 +21,11 @@
   import ExternalLink from 'lucide-svelte/icons/external-link';
   import Globe from 'lucide-svelte/icons/globe';
   import Hourglass from 'lucide-svelte/icons/hourglass';
-  import MapPin from 'lucide-svelte/icons/map-pin';
+  import LocateFixed from 'lucide-svelte/icons/locate-fixed';
   import Phone from 'lucide-svelte/icons/phone';
   import Sun from 'lucide-svelte/icons/sun';
   import Ticket from 'lucide-svelte/icons/ticket';
+  import WifiOff from 'lucide-svelte/icons/wifi-off';
   import X from 'lucide-svelte/icons/x';
   import { untrack } from 'svelte';
   import type { AboutQuery } from '#lib/api.ts';
@@ -59,19 +60,38 @@
   // Le parent recrée la fiche pour un autre lieu : lue une fois.
   const place = untrack(() => subject);
 
-  let about = $state<PlaceAbout | 'loading' | 'error' | null>(null);
+  // Chargement posé dès le premier rendu : sinon le focus initial de `Modal` irait sur un bouton
+  // aussitôt remplacé par le squelette.
+  let about = $state<PlaceAbout | 'loading' | 'error' | null>(
+    untrack(() => (place.about && loadAbout ? 'loading' : null)),
+  );
   let forecast = $state<PlaceForecast | null>(null);
 
-  $effect(() => {
-    let alive = true;
+  let alive = true;
+  let aboutRun = 0;
+
+  /** Recherche en ligne (Wikipédia, Wikidata, OSM) ; relancée par « Réessayer ». */
+  function loadOnline() {
     const query = place.about;
     const load = untrack(() => loadAbout);
-    if (query && load) {
-      about = 'loading';
-      load(query)
-        .then((a) => alive && (about = a))
-        .catch(() => alive && (about = 'error'));
-    }
+    if (!query || !load) return;
+    const run = ++aboutRun;
+    about = 'loading';
+    load(query)
+      .then((a) => alive && run === aboutRun && (about = a))
+      .catch(() => alive && run === aboutRun && (about = 'error'));
+  }
+
+  let infoEl = $state<HTMLDivElement>();
+  /** « Réessayer » disparaît avec le bandeau d'erreur : le focus reste dans la fiche. */
+  function retry() {
+    infoEl?.focus();
+    loadOnline();
+  }
+
+  $effect(() => {
+    alive = true;
+    untrack(loadOnline);
     const weather = untrack(() => loadForecast);
     if (weather && place.lat !== null && place.lng !== null) {
       weather(place.lat, place.lng)
@@ -252,18 +272,47 @@
   ];
   const weatherIcon = (d: DayForecast) => WEATHER_ICONS.find((w) => w.test(d.code))?.icon ?? Cloud;
 
-  // --- Onglets ---
+  // --- Rubriques et mise en page ---
   type Tab = 'pres' | 'hist' | 'photos' | 'prat' | 'meteo';
-  let tab = $state<Tab>('pres');
-  const tabs = $derived(
-    [
-      { id: 'pres', label: 'Présentation', shown: true },
-      { id: 'hist', label: 'Histoire', shown: hasHistory },
-      { id: 'photos', label: 'Photos', shown: photos.length > 0 },
-      { id: 'prat', label: 'Infos pratiques', shown: hasPractical },
-      { id: 'meteo', label: 'Météo', shown: weather !== null },
-    ].filter((t) => t.shown),
+  const hasPresentation = $derived(!!description || !!place.notes || highlights.length > 0);
+  /**
+   * Rubriques remplies, dans l'ordre des onglets. `side` : faits courts (colonne étroite de la
+   * page sans onglets) ; `main` : textes, liens et photos.
+   */
+  const sections = $derived(
+    (
+      [
+        { id: 'pres', label: 'Présentation', shown: hasPresentation, col: 'main' },
+        { id: 'hist', label: 'Histoire', shown: hasHistory, col: 'main' },
+        { id: 'photos', label: 'Photos', shown: photos.length > 0, col: 'main' },
+        { id: 'prat', label: 'Infos pratiques', shown: hasPractical, col: 'side' },
+        { id: 'meteo', label: 'Météo', shown: weather !== null, col: 'side' },
+      ] as const
+    ).filter((s) => s.shown),
   );
+  const loading = $derived(about === 'loading');
+  /**
+   * Onglets seulement quand ils servent : au moins trois rubriques, dont une longue (résumé
+   * Wikipédia, plusieurs photos, horaires de la semaine). Sinon, une page en sections, sur deux
+   * colonnes quand il y a à la fois des faits courts et des textes.
+   */
+  const LONG_SUMMARY = 280;
+  const tabbed = $derived(
+    sections.length >= 3 &&
+      ((known?.summary?.extract.length ?? 0) > LONG_SUMMARY ||
+        photos.length > 1 ||
+        weekLines !== null),
+  );
+  const sideIds = $derived(sections.filter((s) => s.col === 'side').map((s) => s.id));
+  const mainIds = $derived(sections.filter((s) => s.col === 'main').map((s) => s.id));
+  const split = $derived(sideIds.length > 0 && mainIds.length > 0);
+  const compact = $derived(!loading && !tabbed && !split);
+
+  let tab = $state<Tab>('pres');
+  // Premier onglet rempli tant que l'onglet choisi n'existe pas (ex. Présentation vide).
+  const current = $derived(sections.some((s) => s.id === tab) ? tab : (sections[0]?.id ?? 'pres'));
+  /** Bandeau du squelette : seulement si une image en ligne est probable (entité Wikidata). */
+  const bannerExpected = $derived(!!place.about && 'ref' in place.about);
 
   const sources = $derived(
     [
@@ -285,304 +334,129 @@
 <svelte:window onkeydowncapture={closeZoomOnEscape} />
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -->
-<Modal
-  title={place.name}
-  subtitle={[place.category, place.address].filter(Boolean).join(' · ')}
-  wide
-  {onClose}
->
-  <div class="info" style={`--pc: var(${color})`}>
+<Modal title={place.name} wide={!compact} medium={compact} steady {onClose}>
+  {#snippet lead()}
+    <span class="tile" style={`--pc: var(${color})`} aria-hidden="true"
+      ><Icon size={22} strokeWidth={2.2} /></span
+    >
+  {/snippet}
+  {#snippet subtitleContent()}
+    <span class="cat" style={`--pc: var(${color})`}>{place.category}</span>
+    {#if place.address}<span class="sep" aria-hidden="true"></span><span class="visually-hidden">
+        ·
+      </span>{place.address}{/if}
+  {/snippet}
+  {#snippet headExtra()}
+    {#if onCenter || osmLink || website}
+      <div class="head-actions">
+        {#if onCenter}
+          <button type="button" class="btn btn-soft small" onclick={onCenter}>
+            <LocateFixed size={14} aria-hidden="true" />Centrer sur la carte
+          </button>
+        {/if}
+        {#if osmLink}
+          <a
+            class="btn btn-soft small"
+            href={osmLink}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={coords}>OpenStreetMap <ExternalLink size={13} aria-hidden="true" /></a
+          >
+        {/if}
+        {#if website}
+          <a
+            class="btn btn-soft small site"
+            href={website}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Globe size={14} aria-hidden="true" />Site officiel
+          </a>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
+
+  <div class="info" style={`--pc: var(${color})`} tabindex="-1" bind:this={infoEl}>
+    <!-- Région d'annonce permanente : seul son texte change. -->
+    <p class="visually-hidden" role="status">
+      {loading ? 'Chargement des informations…' : ''}
+    </p>
     {#if banner}
       <img class="banner" src={banner.src} alt="" loading="lazy" />
     {/if}
-    <div class="intro">
-      <span class="tile" aria-hidden="true"><Icon size={20} strokeWidth={2.2} /></span>
-      <span class="cat">{place.category}</span>
-      {#if website}
-        <a class="btn btn-soft site" href={website} target="_blank" rel="noopener noreferrer">
-          <Globe size={15} aria-hidden="true" />Site officiel
-        </a>
-      {/if}
-    </div>
 
-    <Tabs
-      {tabs}
-      active={tab}
-      label="Rubriques du lieu"
-      idPrefix={uid}
-      onChange={(t) => (tab = t as Tab)}
-    />
-
-    <div class="panels">
-      <TabPanel id="pres" active={tab} idPrefix={uid}>
-        <div class="grid pres">
-          <div class="stack">
-            {#if about === 'loading'}
-              <p class="muted" role="status">Chargement des informations…</p>
-            {:else if about === 'error'}
-              <p class="muted">Informations en ligne indisponibles pour le moment.</p>
-            {/if}
-            {#if description || place.notes}
-              <section class="card">
-                <h3>Présentation</h3>
-                {#if description}<p class="lead">{description}</p>{/if}
-                {#if place.notes}
-                  <p class="label">Vos notes</p>
-                  <p class="notes">{place.notes}</p>
-                {/if}
-              </section>
-            {/if}
-            {#if highlights.length > 0}
-              <section class="card">
-                <h3>Particularités</h3>
-                <ul class="chips">
-                  {#each highlights as h, i (i)}
-                    <li class="chip" class:heritage={h.heritage}>
-                      {#if h.heritage}<Award size={14} aria-hidden="true" />{/if}{h.label}
-                    </li>
-                  {/each}
-                </ul>
-              </section>
-            {/if}
+    {#if loading}
+      <!-- Squelette aux proportions du contenu attendu ; affiché après 150 ms (pas de flash pour
+           une réponse en cache). -->
+      <div class="skeleton" data-testid="info-skeleton" aria-hidden="true">
+        {#if !banner && bannerExpected}<div class="sk sk-banner"></div>{/if}
+        {#if bannerExpected}<div class="sk-tabs">
+            <span class="sk" style="width: 86px"></span><span class="sk" style="width: 58px"
+            ></span><span class="sk" style="width: 52px"></span><span class="sk" style="width: 96px"
+            ></span>
+          </div>{/if}
+        <div class="cols">
+          <div>
+            <span class="sk sk-h"></span>
+            <span class="sk sk-line" style="width: 45%"></span>
+            <span class="sk sk-line thin" style="width: 60%"></span>
+            <span class="sk sk-line" style="width: 55%"></span>
+            <span class="sk sk-line thin" style="width: 35%"></span>
+            <span class="sk sk-h"></span>
+            <span class="sk sk-line" style="width: 85%"></span>
+            <span class="sk sk-line" style="width: 70%"></span>
           </div>
-          {#if place.address || coords}
-            <section class="card">
-              <h3>Localisation</h3>
-              <p class="row">
-                <MapPin size={16} aria-hidden="true" />
-                <span>
-                  {#if place.address}<span>{place.address}</span>{/if}
-                  {#if coords}<span class="mono">{coords}</span>{/if}
-                </span>
-              </p>
-              <div class="links">
-                {#if onCenter}
-                  <button type="button" class="btn btn-ghost" onclick={onCenter}>
-                    Centrer sur la carte
-                  </button>
-                {/if}
-                {#if osmLink}
-                  <a href={osmLink} target="_blank" rel="noopener noreferrer"
-                    >Voir sur OpenStreetMap <ExternalLink size={13} aria-hidden="true" /></a
-                  >
-                {/if}
-              </div>
-            </section>
-          {/if}
+          <div class="main-col">
+            <span class="sk sk-h"></span>
+            <span class="sk sk-line"></span>
+            <span class="sk sk-line" style="width: 96%"></span>
+            <span class="sk sk-line" style="width: 98%"></span>
+            <span class="sk sk-line" style="width: 92%"></span>
+            <span class="sk sk-line" style="width: 64%"></span>
+          </div>
         </div>
-      </TabPanel>
-
-      {#if hasHistory && known}
-        <TabPanel id="hist" active={tab} idPrefix={uid}>
-          <div class="grid hist">
-            {#if milestones.length > 0}
-              <section class="card">
-                <h3>Repères</h3>
-                <ol class="timeline">
-                  {#each milestones as m, i (i)}
-                    <li><strong>{m.value}</strong><span>{m.label}</span></li>
-                  {/each}
-                </ol>
-                <p class="credit">Wikidata</p>
-              </section>
-            {/if}
-            <div class="stack">
-              {#if known.summary}
-                <section class="card">
-                  <h3>Histoire</h3>
-                  <p class="lead">{known.summary.extract}</p>
-                  <a href={known.summary.url} target="_blank" rel="noopener noreferrer"
-                    >Lire l’article sur Wikipédia <ExternalLink size={13} aria-hidden="true" /></a
-                  >
-                  <p class="credit">Wikipédia · CC BY-SA</p>
-                </section>
-              {/if}
-              {#if known.nearby.length > 0}
-                <section class="card">
-                  <h3>À voir autour (1 km)</h3>
-                  <ul class="nearby">
-                    {#each known.nearby as a, i (i)}
-                      <li>
-                        <a href={a.url} target="_blank" rel="noopener noreferrer">{a.title}</a>
-                        <span class="muted">{formatDistance(a.distanceM)}</span>
-                      </li>
-                    {/each}
-                  </ul>
-                </section>
-              {/if}
-            </div>
-          </div>
-        </TabPanel>
+      </div>
+    {:else}
+      {#if about === 'error'}
+        <div class="callout">
+          <WifiOff size={16} aria-hidden="true" />
+          <span>Informations en ligne indisponibles pour le moment.</span>
+          <button type="button" class="btn btn-ghost small" onclick={retry}>Réessayer</button>
+        </div>
       {/if}
 
-      {#if photos.length > 0}
-        <TabPanel id="photos" active={tab} idPrefix={uid}>
-          <div class="gallery">
-            {#each photos as p, i (i)}
-              <figure>
-                <button
-                  type="button"
-                  class="shot"
-                  aria-label={`Agrandir la photo : ${p.credit}`}
-                  onclick={() => (zoomed = p)}
-                >
-                  <img src={p.src} alt={p.alt} loading="lazy" />
-                </button>
-                <figcaption>
-                  {#if p.page}
-                    <a href={p.page} target="_blank" rel="noopener noreferrer">{p.credit}</a>
-                  {:else}
-                    {p.credit}
-                  {/if}
-                </figcaption>
-              </figure>
-            {/each}
+      {#if tabbed}
+        <Tabs
+          tabs={sections.map((s) => ({ id: s.id, label: s.label }))}
+          active={current}
+          label="Rubriques du lieu"
+          idPrefix={uid}
+          onChange={(t) => (tab = t as Tab)}
+        />
+        <div class="panels">
+          {#each sections as s (s.id)}
+            <TabPanel id={s.id} active={current} idPrefix={uid}>
+              <div class="flow">{@render section(s.id, true)}</div>
+            </TabPanel>
+          {/each}
+        </div>
+      {:else if split}
+        <div class="page">
+          <div class="flow" data-col="side">
+            {#each sideIds as id (id)}{@render section(id, false)}{/each}
           </div>
-        </TabPanel>
-      {/if}
-
-      {#if hasPractical}
-        <TabPanel id="prat" active={tab} idPrefix={uid}>
-          <div class="grid prat">
-            {#if hours}
-              <section class="card">
-                <div class="card-head">
-                  <h3><Clock size={15} aria-hidden="true" />Horaires</h3>
-                  {#if openingStatus}
-                    <span class="pill" class:bad={!openingStatus.ok}>{openingStatus.label}</span>
-                  {/if}
-                </div>
-                {#if weekLines}
-                  <table class="week">
-                    <tbody>
-                      {#each weekLines as line, i (i)}
-                        <tr class:today={i === visitDay}>
-                          <th scope="row">{DAYS[i]}</th>
-                          <td>{line}</td>
-                        </tr>
-                      {/each}
-                    </tbody>
-                  </table>
-                {:else}
-                  <p class="mono">{hours}</p>
-                {/if}
-                <p class="credit">{hoursSource}</p>
-              </section>
-            {/if}
-            <div class="facts">
-              {#if phone}
-                <div class="fact">
-                  <span class="fact-label"><Phone size={14} aria-hidden="true" />Téléphone</span>
-                  <a href={telHref(phone)}>{phone}</a>
-                </div>
-              {/if}
-              {#if fee}
-                <div class="fact">
-                  <span class="fact-label"><Ticket size={14} aria-hidden="true" />Tarifs</span>
-                  <span>{fee}</span>
-                </div>
-              {/if}
-              {#if (place.durationMin ?? 0) > 0}
-                <div class="fact">
-                  <span class="fact-label"
-                    ><Hourglass size={14} aria-hidden="true" />Durée prévue</span
-                  >
-                  <span>{formatDuration(place.durationMin ?? 0)}</span>
-                </div>
-              {/if}
-              {#if practical?.wheelchair}
-                <div class="fact">
-                  <span class="fact-label"
-                    ><Accessibility size={14} aria-hidden="true" />Accessibilité</span
-                  >
-                  <span>{WHEELCHAIR[practical.wheelchair]}</span>
-                </div>
-              {/if}
-              {#if booking}
-                <div class="fact">
-                  <span class="fact-label"
-                    ><CalendarCheck size={14} aria-hidden="true" />Réservation</span
-                  >
-                  {#if booking.ref}<span>N° {booking.ref}</span>{/if}
-                  {#if booking.url}
-                    <a href={booking.url} target="_blank" rel="noopener noreferrer">Réserver</a>
-                  {/if}
-                  {#if booking.rule}<span class="muted">{booking.rule}</span>{/if}
-                </div>
-              {/if}
-              {#if place.stay}
-                <div class="fact">
-                  <span class="fact-label"
-                    ><CalendarCheck size={14} aria-hidden="true" />Séjour</span
-                  >
-                  <span>{place.stay.checkIn}</span>
-                  <span>{place.stay.checkOut}</span>
-                </div>
-              {/if}
-            </div>
-            {#if guide}
-              <section class="card advice">
-                <h3><BookOpen size={15} aria-hidden="true" />Avis et recommandations</h3>
-                <p class="muted">
-                  Pas d’avis en ligne gratuits : conseils de visite dans le guide.
-                </p>
-                <a href={guide.url} target="_blank" rel="noopener noreferrer"
-                  >Guide Wikivoyage : {guide.title} <ExternalLink size={13} aria-hidden="true" /></a
-                >
-              </section>
-            {/if}
+          <div class="flow" data-col="main">
+            {#each mainIds as id (id)}{@render section(id, false)}{/each}
           </div>
-        </TabPanel>
+        </div>
+      {:else if sections.length > 0}
+        <div class="flow">
+          {#each sections as s (s.id)}{@render section(s.id, false)}{/each}
+        </div>
+      {:else if about !== 'error'}
+        <p class="empty">Aucune autre information sur ce lieu.</p>
       {/if}
-
-      {#if weather}
-        <TabPanel id="meteo" active={tab} idPrefix={uid}>
-          <div class="stack">
-            {#if weather.focus}
-              {@const W = weatherIcon(weather.focus)}
-              <section class="card weather-day" data-testid="weather-day">
-                <W size={48} aria-hidden="true" />
-                <div>
-                  <p class="label">
-                    {place.weatherDate ? 'Jour prévu' : 'Aujourd’hui'} · {dayTabLabel(
-                      weather.focus.date,
-                    )}
-                  </p>
-                  <p class="big">
-                    {weather.focus.label} · {weather.focus.tMin}° / {weather.focus.tMax}°
-                  </p>
-                  <p class="muted">
-                    {weather.focus.rainChance !== null
-                      ? `Pluie ${weather.focus.rainChance} %`
-                      : ''}{forecast?.aqiLabel
-                      ? `${weather.focus.rainChance !== null ? ' · ' : ''}Air : ${forecast.aqiLabel} (${forecast.aqi})`
-                      : ''}
-                  </p>
-                </div>
-              </section>
-            {:else if weather.beyond}
-              <p class="muted">
-                Prévisions disponibles 16 jours à l’avance : voici les prochains jours.
-              </p>
-            {/if}
-            <ul class="days">
-              {#each weather.week as d, i (i)}
-                {@const W = weatherIcon(d)}
-                <li class:focus={d.date === weather.focus?.date}>
-                  <span class="day">{dayTabLabel(d.date)}</span>
-                  <W size={22} aria-hidden="true" />
-                  <span class="muted">{d.label}</span>
-                  <strong>{d.tMin}° / {d.tMax}°</strong>
-                </li>
-              {/each}
-            </ul>
-          </div>
-        </TabPanel>
-      {/if}
-    </div>
-
-    {#if sources.length > 0}
-      <p class="sources">Sources : {sources.join(', ')}</p>
     {/if}
 
     {#if zoomed}
@@ -605,106 +479,372 @@
   </div>
 
   {#snippet actions()}
-    <span class="spacer"></span>
+    <p class="sources">{sources.length > 0 ? `Sources : ${sources.join(', ')}` : ''}</p>
     <button type="button" class="btn btn-primary" onclick={onClose}>Fermer</button>
   {/snippet}
 </Modal>
 
+<!-- Rubrique `id`. `inTab` : dans son onglet (pleine largeur, colonnes internes) ; sinon dans
+     la page sans onglets (colonnes de la page, météo réduite au jour prévu). -->
+{#snippet section(id: string, inTab: boolean)}
+  {#if id === 'pres'}
+    <section class="sec">
+      <h3>Présentation</h3>
+      {#if description}<p class="lead">{description}</p>{/if}
+      {#if place.notes}
+        <p class="label">Vos notes</p>
+        <p class="notes">{place.notes}</p>
+      {/if}
+      {#if highlights.length > 0}
+        <ul class="chips" aria-label="Particularités">
+          {#each highlights as h, i (i)}
+            <li class="chip" class:heritage={h.heritage}>
+              {#if h.heritage}<Award size={14} aria-hidden="true" />{/if}{h.label}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {:else if id === 'hist' && known}
+    {#if inTab && known.summary && (milestones.length > 0 || known.nearby.length > 0)}
+      <!-- Colonne étroite : repères puis « À voir autour » ; large : le texte. -->
+      <div class="cols">
+        <div class="flow" data-col="side">{@render milestonesBlock()}{@render nearbyBlock()}</div>
+        <div class="flow main-col" data-col="main">{@render summaryBlock()}</div>
+      </div>
+    {:else}
+      {@render milestonesBlock()}{@render summaryBlock()}{@render nearbyBlock()}
+    {/if}
+  {:else if id === 'photos'}
+    <section class="sec">
+      {#if !inTab}<h3>Photos</h3>{/if}
+      <div class="gallery">
+        {#each photos as p, i (i)}
+          <figure>
+            <button
+              type="button"
+              class="shot"
+              aria-label={`Agrandir la photo : ${p.credit}`}
+              onclick={() => (zoomed = p)}
+            >
+              <img src={p.src} alt={p.alt} loading="lazy" />
+            </button>
+            <figcaption>
+              {#if p.page}
+                <a href={p.page} target="_blank" rel="noopener noreferrer">{p.credit}</a>
+              {:else}
+                {p.credit}
+              {/if}
+            </figcaption>
+          </figure>
+        {/each}
+      </div>
+    </section>
+  {:else if id === 'prat'}
+    <div class="prat" class:with-hours={!!hours}>
+      {#if hours}
+        <section class="sec">
+          <div class="sec-head">
+            <h3><Clock size={14} aria-hidden="true" />Horaires</h3>
+            {#if openingStatus}
+              <span class="pill" class:bad={!openingStatus.ok}>{openingStatus.label}</span>
+            {/if}
+          </div>
+          {#if weekLines}
+            <table class="week">
+              <tbody>
+                {#each weekLines as line, i (i)}
+                  <tr class:today={i === visitDay}>
+                    <th scope="row">{DAYS[i]}</th>
+                    <td>{line}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          {:else}
+            <p class="mono">{hours}</p>
+          {/if}
+          <p class="credit">{hoursSource}</p>
+        </section>
+      {/if}
+      {#if phone || fee || (place.durationMin ?? 0) > 0 || practical?.wheelchair || booking || place.stay}
+        <section class="sec">
+          {#if !inTab}<h3>Infos pratiques</h3>{/if}
+          <div class="facts">
+            {#if phone}
+              <div class="fact">
+                <span class="fact-label"><Phone size={13} aria-hidden="true" />Téléphone</span>
+                <a href={telHref(phone)}>{phone}</a>
+              </div>
+            {/if}
+            {#if fee}
+              <div class="fact">
+                <span class="fact-label"><Ticket size={13} aria-hidden="true" />Tarifs</span>
+                <span>{fee}</span>
+              </div>
+            {/if}
+            {#if (place.durationMin ?? 0) > 0}
+              <div class="fact">
+                <span class="fact-label"
+                  ><Hourglass size={13} aria-hidden="true" />Durée prévue</span
+                >
+                <span>{formatDuration(place.durationMin ?? 0)}</span>
+              </div>
+            {/if}
+            {#if practical?.wheelchair}
+              <div class="fact">
+                <span class="fact-label"
+                  ><Accessibility size={13} aria-hidden="true" />Accessibilité</span
+                >
+                <span>{WHEELCHAIR[practical.wheelchair]}</span>
+              </div>
+            {/if}
+            {#if booking}
+              <div class="fact">
+                <span class="fact-label"
+                  ><CalendarCheck size={13} aria-hidden="true" />Réservation</span
+                >
+                {#if booking.ref}<span>N° {booking.ref}</span>{/if}
+                {#if booking.url}
+                  <a href={booking.url} target="_blank" rel="noopener noreferrer">Réserver</a>
+                {/if}
+                {#if booking.rule}<span class="muted">{booking.rule}</span>{/if}
+              </div>
+            {/if}
+            {#if place.stay}
+              <div class="fact">
+                <span class="fact-label"><CalendarCheck size={13} aria-hidden="true" />Séjour</span>
+                <span>{place.stay.checkIn}</span>
+                <span>{place.stay.checkOut}</span>
+              </div>
+            {/if}
+          </div>
+        </section>
+      {/if}
+      {#if guide}
+        <section class="sec advice">
+          <h3><BookOpen size={14} aria-hidden="true" />Avis et recommandations</h3>
+          <p class="muted">Pas d’avis en ligne gratuits : conseils de visite dans le guide.</p>
+          <a href={guide.url} target="_blank" rel="noopener noreferrer"
+            >Guide Wikivoyage : {guide.title} <ExternalLink size={13} aria-hidden="true" /></a
+          >
+        </section>
+      {/if}
+    </div>
+  {:else if id === 'meteo' && weather}
+    <section class="sec">
+      {#if !inTab}<h3>Météo</h3>{/if}
+      {#if weather.focus}
+        {@const W = weatherIcon(weather.focus)}
+        <div class="weather-day" data-testid="weather-day">
+          <W size={inTab ? 44 : 36} aria-hidden="true" />
+          <div>
+            <p class="label">
+              {place.weatherDate ? 'Jour prévu' : 'Aujourd’hui'} · {dayTabLabel(weather.focus.date)}
+            </p>
+            <p class="big">
+              {weather.focus.label} · {weather.focus.tMin}° / {weather.focus.tMax}°
+            </p>
+            <p class="muted">
+              {weather.focus.rainChance !== null
+                ? `Pluie ${weather.focus.rainChance} %`
+                : ''}{forecast?.aqiLabel
+                ? `${weather.focus.rainChance !== null ? ' · ' : ''}Air : ${forecast.aqiLabel} (${forecast.aqi})`
+                : ''}
+            </p>
+          </div>
+        </div>
+      {:else if weather.beyond}
+        <p class="muted">Prévisions disponibles 16 jours à l’avance : voici les prochains jours.</p>
+      {/if}
+      {#if inTab || !weather.focus}
+        <!-- Hors onglet, sans jour prévu : 4 jours sur une ligne (la semaine reste à l'onglet). -->
+        <ul class="days" class:short={!inTab}>
+          {#each inTab ? weather.week : weather.week.slice(0, 4) as d, i (i)}
+            {@const W = weatherIcon(d)}
+            <li class:focus={d.date === weather.focus?.date}>
+              <span class="day">{dayTabLabel(d.date)}</span>
+              <W size={22} aria-hidden="true" />
+              <span class="muted">{d.label}</span>
+              <strong>{d.tMin}° / {d.tMax}°</strong>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet milestonesBlock()}
+  {#if milestones.length > 0}
+    <section class="sec">
+      <h3>Repères</h3>
+      <ol class="timeline">
+        {#each milestones as m, i (i)}
+          <li><strong>{m.value}</strong><span>{m.label}</span></li>
+        {/each}
+      </ol>
+      <p class="credit">Wikidata</p>
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet summaryBlock()}
+  {#if known?.summary}
+    <section class="sec">
+      <h3>Histoire</h3>
+      <p class="lead">{known.summary.extract}</p>
+      <a href={known.summary.url} target="_blank" rel="noopener noreferrer"
+        >Lire l’article sur Wikipédia <ExternalLink size={13} aria-hidden="true" /></a
+      >
+      <p class="credit">Wikipédia · CC BY-SA</p>
+    </section>
+  {/if}
+{/snippet}
+
+{#snippet nearbyBlock()}
+  {#if known && known.nearby.length > 0}
+    <section class="sec">
+      <h3>À voir autour (1 km)</h3>
+      <ul class="nearby">
+        {#each known.nearby as a, i (i)}
+          <li>
+            <a href={a.url} target="_blank" rel="noopener noreferrer">{a.title}</a>
+            <span class="muted">{formatDistance(a.distanceM)}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+{/snippet}
+
 <!-- eslint-enable svelte/no-navigation-without-resolve -->
 
 <style>
-  .info {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    min-width: 0;
-  }
-
-  .banner {
-    display: block;
-    width: 100%;
-    height: 160px;
-    border-radius: var(--radius-md);
-    object-fit: cover;
-    background: var(--surface-2);
-  }
-
-  .intro {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
+  /* En-tête (rendu dans celui de `Modal`) : icône du type, catégorie, actions. */
   .tile {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
+    margin-top: 2px;
     border-radius: var(--icon-radius);
     background: color-mix(in srgb, var(--pc) var(--icon-tint), var(--surface));
     color: var(--pc);
   }
 
   .cat {
-    flex: 1;
     color: color-mix(in srgb, var(--pc) 82%, var(--fg));
     font: 800 11px var(--font-display);
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
-  .site {
+  .sep {
+    display: inline-block;
+    width: 3px;
+    height: 3px;
+    margin: 0 8px 2px;
+    border-radius: 50%;
+    background: var(--muted);
+    vertical-align: middle;
+  }
+
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
     gap: 6px;
-    text-decoration: none;
+    margin-top: var(--space-3);
   }
 
-  .panels {
-    min-height: 260px;
+  .small {
+    min-height: 30px;
+    padding: 0 11px;
+    font-size: 12.5px;
   }
 
-  .grid {
-    display: grid;
-    gap: var(--space-3);
-    align-items: start;
+  .site {
+    background: var(--accent-soft);
+    color: var(--accent-strong);
   }
 
-  .pres {
-    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  }
-
-  .hist {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
-  }
-
-  .prat {
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  }
-
-  .stack {
+  /* Corps */
+  .info {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-4);
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  .info:focus {
+    outline: none;
+  }
+
+  .banner {
+    display: block;
+    width: 100%;
+    height: 170px;
+    border-radius: var(--radius-md);
+    object-fit: cover;
+    background: var(--surface-2);
+  }
+
+  /* Sections à la suite, séparées par un filet (plus d'encarts bordés). */
+  .flow {
+    container-type: inline-size;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
   }
 
-  @media (max-width: 760px) {
-    .pres,
-    .hist,
-    .prat {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  .flow > :global(* + *) {
+    margin-top: var(--space-4);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--line);
   }
 
-  .card {
+  .panels .flow {
+    padding-top: var(--space-1);
+  }
+
+  .sec {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    padding: var(--space-3) var(--space-4, 16px);
-    border: 1.5px solid var(--line);
-    border-radius: var(--group-radius);
-    background: var(--surface);
+    min-width: 0;
+  }
+
+  /* Deux colonnes : étroite (faits courts) puis large (textes), séparées par un filet. */
+  .page,
+  .cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+    gap: var(--space-4) var(--space-8);
+    align-items: start;
+  }
+
+  .page > [data-col='main'],
+  .cols > .main-col {
+    align-self: stretch;
+    padding-left: var(--space-8);
+    border-left: 1px solid var(--line);
+  }
+
+  @container (max-width: 620px) {
+    .page,
+    .cols {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .page > [data-col='main'],
+    .cols > .main-col {
+      padding: var(--space-4) 0 0;
+      border-top: 1px solid var(--line);
+      border-left: 0;
+    }
   }
 
   h3 {
@@ -718,7 +858,7 @@
     text-transform: uppercase;
   }
 
-  .card-head {
+  .sec-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -728,8 +868,8 @@
 
   .lead {
     margin: 0;
-    font-size: 14px;
-    line-height: 1.6;
+    font-size: 14.5px;
+    line-height: 1.65;
   }
 
   .label {
@@ -758,15 +898,37 @@
   }
 
   .mono {
+    margin: 0;
     font-family: var(--font-mono);
     font-size: 12px;
+  }
+
+  .empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13.5px;
+  }
+
+  .callout {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .callout button {
+    margin-left: auto;
   }
 
   .chips {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
-    margin: 0;
+    margin: var(--space-1) 0 0;
     padding: 0;
     list-style: none;
   }
@@ -786,39 +948,21 @@
     background: var(--warn-soft);
   }
 
-  .row {
-    display: flex;
-    gap: var(--space-2);
-    margin: 0;
-    font-size: 13px;
-  }
-
-  .row > span {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .row :global(svg) {
-    flex: none;
-    margin-top: 1px;
-    color: var(--muted);
-  }
-
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-    font-size: 13px;
-  }
-
   a {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     color: var(--accent-strong);
     font-weight: 700;
+  }
+
+  /* Boutons-liens de l'en-tête : pas la couleur des liens du texte. */
+  .head-actions .btn {
+    color: var(--fg);
+  }
+
+  .head-actions .btn.site {
+    color: var(--accent-strong);
   }
 
   .timeline {
@@ -861,7 +1005,6 @@
   .nearby {
     display: flex;
     flex-direction: column;
-    gap: 6px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -872,20 +1015,38 @@
     display: flex;
     justify-content: space-between;
     gap: var(--space-2);
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--line);
+  }
+
+  .nearby li:last-child {
+    border-bottom: 0;
+  }
+
+  .nearby a {
+    text-decoration: none;
+  }
+
+  .nearby a:hover {
+    text-decoration: underline;
+  }
+
+  .nearby .muted {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   .gallery {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
     gap: var(--space-3);
   }
 
   figure {
     margin: 0;
     overflow: hidden;
-    border: 1.5px solid var(--line);
     border-radius: var(--radius-md);
-    background: var(--surface);
+    background: var(--surface-2);
   }
 
   .shot {
@@ -928,6 +1089,38 @@
     background: var(--bad-soft);
   }
 
+  /* Infos pratiques : horaires et faits côte à côte quand la place le permet. */
+  .prat {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+  }
+
+  .prat > .sec + .sec {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--line);
+  }
+
+  @container (min-width: 621px) {
+    .prat.with-hours {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: var(--space-4) var(--space-8);
+      align-items: start;
+    }
+
+    .prat.with-hours > .sec + .sec {
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .prat.with-hours > .advice {
+      grid-column: 1 / -1;
+      padding-top: var(--space-4);
+      border-top: 1px solid var(--line);
+    }
+  }
+
   .week {
     width: 100%;
     border-collapse: collapse;
@@ -961,18 +1154,19 @@
   .facts {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-    gap: var(--space-2);
+    gap: var(--space-4) var(--space-6);
   }
 
   .fact {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    padding: var(--space-3);
-    border: 1.5px solid var(--line);
-    border-radius: var(--radius-md);
-    font-size: 13.5px;
-    font-weight: 600;
+    font-size: 14px;
+    font-weight: 700;
+  }
+
+  .fact .muted {
+    font-weight: 500;
   }
 
   .fact-label {
@@ -980,20 +1174,15 @@
     align-items: center;
     gap: 6px;
     color: var(--muted);
-    font: 800 11px var(--font-display);
-    letter-spacing: 0.05em;
+    font: 800 10.5px var(--font-display);
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
 
-  .advice {
-    grid-column: 1 / -1;
-    border-style: dashed;
-  }
-
   .weather-day {
-    flex-direction: row;
+    display: flex;
     align-items: center;
-    gap: var(--space-4, 16px);
+    gap: var(--space-4);
     color: var(--warn);
   }
 
@@ -1003,7 +1192,7 @@
 
   .big {
     margin: 2px 0;
-    font-size: 22px;
+    font-size: 20px;
     font-weight: 800;
   }
 
@@ -1011,7 +1200,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
     gap: var(--space-2);
-    margin: 0;
+    margin: var(--space-2) 0 0;
     padding: 0;
     list-style: none;
   }
@@ -1022,14 +1211,22 @@
     align-items: center;
     gap: 4px;
     padding: var(--space-2);
-    border: 1.5px solid var(--line);
     border-radius: var(--radius-md);
     font-size: 12.5px;
     text-align: center;
   }
 
+  .days.short {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-1);
+  }
+
+  .days.short li {
+    padding: var(--space-1) 0;
+  }
+
   .days li.focus {
-    border-color: var(--accent);
+    background: var(--accent-soft);
   }
 
   .day {
@@ -1037,13 +1234,91 @@
   }
 
   .sources {
+    flex: 1;
     margin: 0;
     color: var(--muted);
     font-size: 11.5px;
   }
 
-  .spacer {
-    flex: 1;
+  /* Squelette de chargement */
+  .skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    animation: skeleton-in 0.15s ease 0.15s both;
+  }
+
+  .sk {
+    display: block;
+    border-radius: 6px;
+    background: linear-gradient(
+      90deg,
+      var(--surface-2) 0%,
+      color-mix(in srgb, var(--surface-2) 40%, var(--surface)) 40%,
+      var(--surface-2) 80%
+    );
+    background-size: 300% 100%;
+    animation: shimmer 1.6s ease-in-out infinite;
+  }
+
+  .sk-banner {
+    height: 170px;
+    border-radius: var(--radius-md);
+  }
+
+  .sk-tabs {
+    display: flex;
+    gap: 22px;
+    padding: 4px 0 13px;
+    border-bottom: 1.5px solid var(--line);
+  }
+
+  .sk-tabs .sk {
+    height: 12px;
+    border-radius: 4px;
+  }
+
+  .sk-h {
+    width: 90px;
+    height: 9px;
+    margin-bottom: var(--space-3);
+    border-radius: 3px;
+  }
+
+  .sk-line {
+    height: 12px;
+    margin-bottom: 10px;
+  }
+
+  .sk-line.thin {
+    height: 9px;
+    margin-bottom: var(--space-4);
+  }
+
+  .skeleton .cols {
+    min-height: 200px;
+  }
+
+  @keyframes skeleton-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      background-position: 100% 0;
+    }
+
+    to {
+      background-position: 0 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sk {
+      animation: none;
+    }
   }
 
   .zoom {
