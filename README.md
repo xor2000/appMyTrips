@@ -1,6 +1,6 @@
 # MyTrips
 
-Application web progressive (PWA) **desktop** pour organiser un voyage : liste des voyages, timeline des
+Application web **desktop** pour organiser un voyage : liste des voyages, timeline des
 étapes par jour, trajets entre étapes et carte. Front SvelteKit, API sur un Worker Cloudflare.
 
 Feuille de route : épique [#1](https://github.com/xor2000/appMyTrips/issues/1) (lots 0 à 7).
@@ -40,11 +40,6 @@ pnpm dev
 La recherche de lieux utilise Photon (`https://photon.komoot.io`) via l'API ; la variable `PHOTON_URL`
 de `apps/api/.dev.vars` permet d'en changer.
 
-Pour tester le hors ligne : `pnpm build`, lancer le Worker (`wrangler dev`), ouvrir un voyage puis
-« Préparer hors ligne » (icône de nuage dans l'en-tête), et passer Chrome hors ligne (DevTools →
-Network → Offline). Le service worker n'est jamais actif en `vite dev`. L'e2e `e2e/offline.spec.ts`
-fait ce parcours avec `context.setOffline(true)`.
-
 La découverte de lieux (bouton « Explorer » de la carte) interroge Overpass, puis Geoapify en
 secours. Variables de `apps/api/.dev.vars` (toutes facultatives) :
 
@@ -68,8 +63,7 @@ pnpm --filter @mytrips/api exec wrangler dev --port 8797
 MYTRIPS_API_URL=http://localhost:8797 pnpm --filter @mytrips/web dev
 ```
 
-Le service worker n'est **pas** actif en `dev`. Pour tester la PWA telle qu'en production, servir le build
-par le Worker :
+Pour tester le site tel qu'en production (fallback SPA), servir le build par le Worker :
 
 ```bash
 pnpm build
@@ -91,13 +85,10 @@ pnpm --filter @mytrips/api exec wrangler dev
 
 Avant le premier `pnpm test:e2e` : `pnpm exec playwright install chromium`.
 
-Les icônes PWA de `apps/web/static/` sont générées depuis `apps/web/static/favicon.svg` :
-`pnpm --filter @mytrips/web icons`.
-
 ## Structure
 
 ```
-apps/web       SvelteKit 3 (SPA, adapter-static) + PWA Workbox
+apps/web       SvelteKit 3 (SPA, adapter-static)
 apps/api       Worker Cloudflare (Hono) : API /api/*, sert aussi le build du front
 packages/core  Logique métier partagée (schémas Zod, plus tard horaires, GPX…)
 e2e            Tests Playwright

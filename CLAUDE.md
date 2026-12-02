@@ -28,7 +28,9 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   dans `src/db/`. Droits par voyage : middleware `access('read' | 'write' | 'owner')`. Bindings dans
   `src/env.ts`. Migrations D1 dans `migrations/`.
 - `apps/web` : SvelteKit 3 en SPA (`ssr = false`, `adapter-static` avec `fallback: 'index.html'`).
-  Configuration SvelteKit **dans `vite.config.ts`** (via `withPwa`), il n'y a pas de `svelte.config.js`.
+  Configuration SvelteKit **dans `vite.config.ts`** (`sveltekit({ … })`), il n'y a pas de `svelte.config.js`.
+  Pas de PWA ni de service worker (retirés le 02/12/2026) : `static/sw.js` est un service worker
+  « autodestructeur » qui désinscrit l'ancien chez les utilisateurs ; ne pas le supprimer.
 - `e2e` : parcours Playwright.
 
 ## Conventions
@@ -48,17 +50,8 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 
 ## Pièges connus
 
-- **Service worker uniquement en build** : jamais actif en `vite dev`. Tester la PWA avec
-  `pnpm build` puis `wrangler dev` (c'est ce que font les e2e). Il ne contrôle la page qu'au
-  chargement suivant son installation : un e2e hors ligne attend `navigator.serviceWorker.ready`,
-  recharge, puis vérifie `navigator.serviceWorker.controller` avant `context.setOffline(true)`.
-- **IndexedDB et état Svelte** : un objet `$state` est un proxy, qu'IndexedDB ne sait pas cloner
-  (« could not be cloned »). Toujours enregistrer `$state.snapshot(valeur)`.
 - **SvelteKit 3** : l'alias `$lib` n'existe plus. Utiliser `#lib/...` (champ `imports` de
   `apps/web/package.json`) **avec l'extension** pour les modules TS : `import { x } from '#lib/api.ts'`.
-- **`@vite-pwa/sveltekit` 2** : API `withPwa(configKit, optionsPwa)`. Options Workbox sous `generateSW`
-  (l'ancienne clé `workbox` est dépréciée). Le plugin ajoute toujours le motif `prerendered/**`, d'où
-  `globStrict: false`. Le manifeste est lié en dur dans `src/app.html`.
 - **Tests du Worker** : `@cloudflare/vitest-plugin` (l'ancien `@cloudflare/vitest-pool-workers` est
   déprécié). Appeler le Worker avec `exports.default.fetch()` de `cloudflare:workers` (`SELF` est
   déprécié). Le typage passe par `Cloudflare.GlobalProps.mainModule` dans `apps/api/test/env.d.ts`.

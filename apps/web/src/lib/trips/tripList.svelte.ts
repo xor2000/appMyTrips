@@ -1,9 +1,6 @@
 import type { TripSummary } from '@mytrips/core';
 import { listTrips } from '#lib/api.ts';
 import { normalizeTripSummary } from '#lib/home.ts';
-import { connection } from '#lib/offline/connection.svelte.ts';
-import { offlineStore } from '#lib/offline/instance.ts';
-import { loadWithFallback } from '#lib/offline/load.ts';
 
 /**
  * Liste des voyages de l'utilisateur, partagée par l'en-tête (liste déroulante) et par « / »
@@ -13,36 +10,23 @@ import { loadWithFallback } from '#lib/offline/load.ts';
 export const tripList = $state<{
   trips: TripSummary[];
   status: 'idle' | 'loading' | 'ready' | 'error';
-  /** Date de la copie hors ligne affichée (null : données fraîches). */
-  savedAt: string | null;
   error: string | null;
   /** Fenêtre « Nouveau voyage » ouverte (bouton « + » de l'en-tête ou écran sans voyage). */
   creating: boolean;
-}>({ trips: [], status: 'idle', savedAt: null, error: null, creating: false });
+}>({ trips: [], status: 'idle', error: null, creating: false });
 
-type Loader = () => Promise<{ data: TripSummary[]; savedAt: string | null }>;
-
-/** Liste en ligne, ou sa copie hors ligne (IndexedDB) sans réseau. */
-const loadOnlineOrCopy: Loader = () =>
-  loadWithFallback({
-    online: connection.online,
-    fetch: () => listTrips(),
-    readCopy: () => offlineStore.loadTripList<TripSummary[]>(),
-    writeCopy: (data) => offlineStore.saveTripList(data),
-    onNetworkError: () => connection.markOffline(),
-  });
+type Loader = () => Promise<TripSummary[]>;
 
 let request = 0;
 
 /** (Re)charge la liste ; un chargement plus ancien terminé après un plus récent est ignoré. */
-export async function refreshTripList(load: Loader = loadOnlineOrCopy): Promise<void> {
+export async function refreshTripList(load: Loader = listTrips): Promise<void> {
   const current = ++request;
   if (tripList.status !== 'ready') tripList.status = 'loading';
   try {
-    const result = await load();
+    const trips = await load();
     if (current !== request) return;
-    tripList.trips = result.data.map(normalizeTripSummary);
-    tripList.savedAt = result.savedAt;
+    tripList.trips = trips.map(normalizeTripSummary);
     tripList.error = null;
     tripList.status = 'ready';
   } catch (e) {
@@ -69,7 +53,6 @@ export function resetTripList() {
   request++;
   tripList.trips = [];
   tripList.status = 'idle';
-  tripList.savedAt = null;
   tripList.error = null;
   tripList.creating = false;
 }

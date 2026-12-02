@@ -52,7 +52,6 @@
 
   <section class="panel">
     <h2>Déconnexion</h2>
-    <p class="muted">Les copies hors ligne de tes voyages sont effacées de cet appareil.</p>
     {#if error}
       <p class="form-error" role="alert">{error}</p>
     {/if}

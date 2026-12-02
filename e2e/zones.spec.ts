@@ -67,20 +67,14 @@ test('bouton « Zone » à côté de « Ajouter un lieu » ; Échap abandonne le
   await tripWithLouvre(page);
   const tools = page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).locator('..');
   await expect(tools.getByRole('button', { name: 'Zone', exact: true })).toBeVisible();
-  // Ordre de la barre : Explorer la zone, Rechercher un lieu, Ajouter un lieu, Zone, hors ligne.
+  // Ordre de la barre : Explorer la zone, Rechercher un lieu, Ajouter un lieu, Zone.
   expect(
     await tools
       .getByRole('button')
       .evaluateAll((buttons) =>
         buttons.map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim()),
       ),
-  ).toEqual([
-    'Explorer la zone',
-    'Rechercher un lieu',
-    'Ajouter un lieu',
-    'Zone',
-    'Préparer hors ligne',
-  ]);
+  ).toEqual(['Explorer la zone', 'Rechercher un lieu', 'Ajouter un lieu', 'Zone']);
 
   await page.getByRole('button', { name: 'Zone', exact: true }).click();
   // Pendant le tracé, les outils sont masqués et un bandeau guide.

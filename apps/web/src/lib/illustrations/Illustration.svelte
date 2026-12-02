@@ -3,7 +3,7 @@
 
   /**
    * Scènes chargées une seule fois, au premier affichage de l'une d'elles. Un échec (fichier
-   * retiré par un nouveau déploiement, hors ligne) n'est pas gardé : l'affichage suivant réessaie.
+   * retiré par un nouveau déploiement, réseau en panne) n'est pas gardé : l'affichage suivant réessaie.
    */
   export function loadScenes() {
     scenes ??= import('./scenes.ts').then(

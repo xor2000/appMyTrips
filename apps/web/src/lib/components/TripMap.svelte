@@ -11,7 +11,6 @@
     type Zone,
     ZONE_MAX_POINTS,
   } from '@mytrips/core';
-  import CloudDownload from 'lucide-svelte/icons/cloud-download';
   import Compass from 'lucide-svelte/icons/compass';
   import MapPin from 'lucide-svelte/icons/map-pin';
   import Pentagon from 'lucide-svelte/icons/pentagon';
@@ -97,7 +96,7 @@
     onHoverPoi?: (id: string | null) => void;
     /**
      * Lieux sous un clic sur le fond « Plan OSM France » (ses tuiles sont des images) : la popup
-     * du plus proche s'ouvre, comme pour un lieu de la découverte. Absent (hors ligne) : rien.
+     * du plus proche s'ouvre, comme pour un lieu de la découverte. Absent : rien.
      */
     findBasemapPois?: (area: Bbox, zoom: number) => Promise<Poi[]>;
     /** Mode « Explorer » ; le bouton n'apparaît que si `onToggleExplore` est fourni. */
@@ -106,8 +105,6 @@
     /** Panneau « Rechercher » ouvert ; le bouton n'apparaît que si `onToggleSearch` est fourni. */
     searching?: boolean;
     onToggleSearch?: () => void;
-    /** « Préparer hors ligne » dans les outils de la carte (absent si non fourni). */
-    onOffline?: () => void;
     /**
      * Outil « Ajouter un lieu » (icône et libellé de la maquette de référence) : ouvre l'ajout d'un lieu par
      * recherche, clic sur la carte ou coordonnées ; absent si non fourni (lecture seule).
@@ -167,7 +164,6 @@
     onToggleExplore,
     searching = false,
     onToggleSearch,
-    onOffline,
     onAddPlace,
     lines = [],
     popupFor = () => null,
@@ -505,7 +501,7 @@
   /**
    * Clic sur le fond « Plan OSM France » : lieux cherchés autour du clic (voir
    * `lib/map/basemapPois.ts`), popup du plus proche. Rien sur un tracé de trajet (il a sa popup),
-   * hors ligne, sur un autre fond ou trop loin ; une recherche dépassée par un autre clic, un
+   * sur un autre fond ou trop loin ; une recherche dépassée par un autre clic, un
    * déplacement ou un changement de fond est ignorée, une erreur aussi (clic sans effet).
    * Renvoie vrai si le clic est pris (popup ouverte, tracé de trajet sous le clic).
    */
@@ -1260,9 +1256,9 @@
       >
     </div>
   {/if}
-  {#if (onAddPlace || onAddZone || onToggleExplore || onToggleSearch || onOffline) && !zoneTool}
+  {#if (onAddPlace || onAddZone || onToggleExplore || onToggleSearch) && !zoneTool}
     <!-- Outils regroupés dans une seule pilule en haut à gauche : Explorer la zone, Rechercher un
-         lieu, Ajouter un lieu, Zone, puis Préparer hors ligne. -->
+         lieu, Ajouter un lieu, Zone. -->
     <div class="tools">
       {#if onToggleExplore}
         <button type="button" class="tool" aria-pressed={exploring} onclick={onToggleExplore}>
@@ -1283,15 +1279,6 @@
         <button type="button" class="tool" onclick={onAddZone}>
           <Pentagon size={15} />Zone
         </button>
-      {/if}
-      {#if onOffline}
-        <button
-          type="button"
-          class="tool icon"
-          aria-label="Préparer hors ligne"
-          title="Préparer hors ligne"
-          onclick={onOffline}><CloudDownload size={15} /></button
-        >
       {/if}
     </div>
   {/if}
@@ -1403,12 +1390,6 @@
   .tool[aria-pressed='true'] {
     background: var(--accent-soft);
     color: var(--accent-strong);
-  }
-
-  .tool.icon {
-    width: 28px;
-    justify-content: center;
-    padding: 0;
   }
 
   /* Marqueurs créés par MapLibre hors du composant : styles globaux. */

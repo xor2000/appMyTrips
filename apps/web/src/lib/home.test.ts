@@ -51,7 +51,7 @@ describe('groupTrips', () => {
 });
 
 describe('normalizeTripSummary', () => {
-  it('complète une copie hors ligne enregistrée avant les illustrations et les chiffres', () => {
+  it('complète une réponse d’une version antérieure aux illustrations et aux chiffres', () => {
     const old = {
       ...makeTripSummary(),
       // Ancienne photo Wikimedia Commons, oubliée.

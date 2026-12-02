@@ -162,7 +162,7 @@ describe('TripSwitcher', () => {
     expect(onCreate).toHaveBeenCalled();
     unmount();
 
-    // Lecteur ou hors ligne : ni paramètres ni création.
+    // Sans ces actions (lecteur) : ni paramètres ni création.
     setup();
     expect(screen.queryByRole('button', { name: 'Paramètres du voyage' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Nouveau voyage' })).toBeNull();

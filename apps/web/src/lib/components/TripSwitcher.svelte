@@ -21,9 +21,9 @@
     /** Date du jour (AAAA-MM-JJ), pour ranger les voyages. */
     today?: string;
     onSelect: (id: string) => void;
-    /** Paramètres du voyage ouvert ; absent : pas de roue crantée (lecteur, hors ligne). */
+    /** Paramètres du voyage ouvert ; absent : pas de roue crantée (lecteur). */
     onSettings?: () => void;
-    /** Nouveau voyage ; absent : pas de « + » (hors ligne). */
+    /** Nouveau voyage ; absent : pas de « + ». */
     onCreate?: () => void;
   }
 

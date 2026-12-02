@@ -211,8 +211,8 @@ export interface Step {
   openingHours: string | null;
   osmRef: string | null;
   /**
-   * Entité Wikidata du lieu (« Q123 »), null si inconnue. Facultatif : absent des copies hors ligne
-   * enregistrées avant.
+   * Entité Wikidata du lieu (« Q123 »), null si inconnue. Facultatif : absent des réponses
+   * des versions antérieures.
    */
   wikidata?: string | null;
   bookingRef: string | null;
@@ -229,7 +229,7 @@ export interface Step {
   color: number | null;
   /**
    * Photo du lieu (identifiant de l'image dans R2), null sans photo. Facultatif : absent des
-   * copies hors ligne enregistrées avant les photos.
+   * réponses des versions antérieures aux photos.
    */
   photo?: string | null;
 }

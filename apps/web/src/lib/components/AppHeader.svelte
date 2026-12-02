@@ -2,7 +2,6 @@
   import type { Me } from '@mytrips/core';
   import type { Snippet } from 'svelte';
   import { resolve } from '$app/paths';
-  import InstallPrompt from './offline/InstallPrompt.svelte';
   import ProfileMenu from './ProfileMenu.svelte';
 
   interface Props {
@@ -30,7 +29,6 @@
   <div class="content">
     {@render content?.()}
   </div>
-  <InstallPrompt />
   {#if me}
     <ProfileMenu {me} />
   {/if}

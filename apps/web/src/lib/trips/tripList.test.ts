@@ -14,17 +14,13 @@ const b = makeTripSummary({ id: 'b', name: 'Bretagne' });
 describe('liste des voyages de l’en-tête', () => {
   beforeEach(() => resetTripList());
 
-  it('charge la liste (ou sa copie hors ligne) et la complète', async () => {
+  it('charge la liste et la complète', async () => {
     const old = { ...a } as Partial<typeof a>;
     delete old.places;
-    await refreshTripList(async () => ({
-      data: [old as typeof a, b],
-      savedAt: '2026-11-20T08:00:00Z',
-    }));
+    await refreshTripList(async () => [old as typeof a, b]);
     expect(tripList.status).toBe('ready');
     expect(tripList.trips.map((t) => t.name)).toEqual(['Alpes', 'Bretagne']);
     expect(tripList.trips[0]?.places).toEqual([]);
-    expect(tripList.savedAt).toBe('2026-11-20T08:00:00Z');
   });
 
   it('garde l’erreur de chargement', async () => {
@@ -34,7 +30,7 @@ describe('liste des voyages de l’en-tête', () => {
   });
 
   it('met à jour un voyage modifié, ajoute un nouveau, retire un supprimé', async () => {
-    await refreshTripList(async () => ({ data: [a], savedAt: null }));
+    await refreshTripList(async () => [a]);
     upsertTrip({ ...a, name: 'Alpes du Sud' });
     expect(tripList.trips.map((t) => t.name)).toEqual(['Alpes du Sud']);
     upsertTrip(b);
@@ -44,16 +40,16 @@ describe('liste des voyages de l’en-tête', () => {
   });
 
   it('un chargement plus ancien ne remplace pas un plus récent', async () => {
-    let finishFirst: (v: { data: (typeof a)[]; savedAt: null }) => void = () => {};
+    let finishFirst: (v: (typeof a)[]) => void = () => {};
     const first = refreshTripList(() => new Promise((resolve) => (finishFirst = resolve)));
-    await refreshTripList(async () => ({ data: [b], savedAt: null }));
-    finishFirst({ data: [a], savedAt: null });
+    await refreshTripList(async () => [b]);
+    finishFirst([a]);
     await first;
     expect(tripList.trips.map((t) => t.id)).toEqual(['b']);
   });
 
   it('se vide à la déconnexion', async () => {
-    await refreshTripList(async () => ({ data: [a], savedAt: null }));
+    await refreshTripList(async () => [a]);
     tripList.creating = true;
     resetTripList();
     expect(tripList.trips).toEqual([]);

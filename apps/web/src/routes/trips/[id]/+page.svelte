@@ -6,9 +6,7 @@
     dayTimeline,
     legColorVar,
     legPairKey,
-    planOfflineTiles,
     proposeFixes,
-    tripBboxes,
     resolveDayBounds,
     scheduleDay,
     sortByPosition,
@@ -41,6 +39,7 @@
   import { page } from '$app/state';
   import {
     ApiError,
+    NetworkError,
     applyBatch,
     createLeg,
     deleteGpx,
@@ -118,17 +117,9 @@
   import { pageHeader } from '#lib/page-header.svelte.ts';
   import { createHistory, inverseOps } from '#lib/schedule/history.ts';
   import { isGpxFile, readGpxFile } from '#lib/gpx/import.ts';
-  import { PLAN_STYLE_URL } from '#lib/map/styles.ts';
-  import { connection } from '#lib/offline/connection.svelte.ts';
-  import { TILE_CACHE, offlineStore } from '#lib/offline/instance.ts';
-  import { isNetworkError, loadWithFallback } from '#lib/offline/load.ts';
   import { forgetLastTrip, saveLastTrip, summaryFromSnapshot } from '#lib/home.ts';
   import { removeTrip, upsertTrip } from '#lib/trips/tripList.svelte.ts';
   import { buildDayViews } from '#lib/trips/dayViews.ts';
-  import { glyphUrls, prefetchAll, resolveTileTemplate, tileUrl } from '#lib/offline/prefetch.ts';
-  import type { PreparedTrip } from '#lib/offline/store.ts';
-  import OfflineBanner from '#lib/components/offline/OfflineBanner.svelte';
-  import OfflineDialog from '#lib/components/offline/OfflineDialog.svelte';
   import Redo2 from 'lucide-svelte/icons/redo-2';
   import Share2 from 'lucide-svelte/icons/share-2';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
@@ -297,20 +288,7 @@
 
   const id = $derived(page.params.id ?? '');
   const trip = $derived(snapshot?.trip);
-  /** Hors ligne : consultation seule, comme pour un lecteur (viewer). */
-  const online = $derived(connection.online);
-  const canEdit = $derived(online && (snapshot?.role === 'owner' || snapshot?.role === 'editor'));
-  /** Date de la copie affichée hors ligne (null : données fraîches). */
-  let savedAt = $state<string | null>(null);
-  /** Préparation hors ligne : fenêtre, voyage préparé, progression. */
-  let offlineOpen = $state(false);
-  let prepared = $state<PreparedTrip | null>(null);
-  let usedBytes = $state<number | null>(null);
-  let offlineProgress = $state<{ done: number; total: number } | null>(null);
-  let offlineError = $state<string | null>(null);
-  const offlinePlan = $derived(
-    offlineOpen && snapshot ? planOfflineTiles(tripBboxes(snapshot)) : null,
-  );
+  const canEdit = $derived(snapshot?.role === 'owner' || snapshot?.role === 'editor');
   const isOwner = $derived(snapshot?.role === 'owner');
   const days = $derived(snapshot?.days ?? []);
   const steps = $derived(snapshot?.steps ?? []);
@@ -330,7 +308,7 @@
   const points = $derived(mapPoints({ days, steps, stays }, selectedDay));
   const editingStep = $derived(steps.find((s) => s.id === editingStepId) ?? null);
   const editingStay = $derived(stays.find((s) => s.id === editingStayId) ?? null);
-  /** Zones du voyage (une copie hors ligne antérieure aux zones n'en a pas). */
+  /** Zones du voyage (une réponse d'une version antérieure aux zones n'en a pas). */
   const zones = $derived(snapshot?.zones ?? []);
   const editingZone = $derived(zones.find((z) => z.id === editingZoneId) ?? null);
   /** Zones sur la carte (forme en cours d'enregistrement comprise). */
@@ -445,20 +423,7 @@
 
   async function load() {
     try {
-      const tripId = id;
-      const result = await loadWithFallback({
-        online: connection.online,
-        fetch: () => getTrip(tripId),
-        readCopy: () => offlineStore.loadTrip<TripSnapshot>(tripId),
-        writeCopy: async (data) => {
-          await offlineStore.saveTrip(tripId, data);
-          // La liste hors ligne doit contenir ce voyage, même ouvert après elle.
-          await offlineStore.upsertTripInList(summaryFromSnapshot(data));
-        },
-        onNetworkError: () => connection.markOffline(),
-      });
-      snapshot = result.data;
-      savedAt = result.savedAt;
+      snapshot = await getTrip(id);
       status = 'ready';
       if (selectedDay && !snapshot.days.some((d) => d.id === selectedDay)) selectedDay = null;
     } catch (e) {
@@ -488,9 +453,6 @@
     load();
   });
 
-  // Au retour du réseau : données fraîches, édition à nouveau possible.
-  $effect(() => connection.onReconnect(() => load()));
-
   /** Applique une modification ; sur conflit de version, recharge le voyage et prévient. */
   function apply(action: () => Promise<TripSnapshot | void>) {
     // Écritures en file : chacune part avec la version du voyage laissée par la précédente.
@@ -500,15 +462,14 @@
         const next = await action();
         snapshot = next ?? (await getTrip(id));
         notice = null;
-        // Copie hors ligne : objet brut ($state.snapshot), un proxy Svelte n'est pas clonable.
-        offlineStore.saveTrip(id, $state.snapshot(snapshot)).catch(() => undefined);
         const after = new Set(snapshot.legs.map((l) => l.id));
         const gone = before.filter((l) => !after.has(l.id) && isManual(l));
         if (gone.length > 0) removedLegs = [...gone, ...removedLegs].slice(0, 10);
       } catch (e) {
-        if (isNetworkError(e)) {
-          connection.markOffline();
-          throw new Error('Hors ligne : la modification n’a pas été enregistrée.', { cause: e });
+        if (e instanceof NetworkError) {
+          throw new Error('Connexion impossible : la modification n’a pas été enregistrée.', {
+            cause: e,
+          });
         }
         if (e instanceof ApiError && e.code === 'version_conflict') {
           // Les inverses enregistrés ne correspondent plus à l'état du voyage.
@@ -1476,62 +1437,6 @@
     manualLeg = null;
   }
 
-  async function openOffline() {
-    offlineOpen = true;
-    offlineError = null;
-    prepared = await offlineStore.getPrepared(id).catch(() => null);
-    const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
-    usedBytes = estimate?.usage ?? null;
-  }
-
-  /**
-   * Précharge la carte de la zone du voyage (le service worker met les tuiles en cache) et garde
-   * l'instantané. Ne se lance que sur action de l'utilisateur, avec 4 requêtes au plus en parallèle.
-   */
-  async function prepareOffline() {
-    const plan = offlinePlan;
-    if (!plan || !snapshot) return;
-    offlineError = null;
-    offlineProgress = { done: 0, total: plan.tiles.length };
-    try {
-      await navigator.storage?.persist?.().catch(() => false);
-      const { template, style } = await resolveTileTemplate(PLAN_STYLE_URL);
-      const tileUrls = template ? plan.tiles.map((t) => tileUrl(template, t)) : [];
-      const extras = glyphUrls(style);
-      const sprite = (style as { sprite?: string }).sprite;
-      if (typeof sprite === 'string') {
-        extras.push(...['.json', '.png', '@2x.json', '@2x.png'].map((ext) => `${sprite}${ext}`));
-      }
-      const urls = [...tileUrls, ...extras];
-      offlineProgress = { done: 0, total: urls.length };
-      await prefetchAll(urls, {
-        onProgress: (done, total) => (offlineProgress = { done, total }),
-      });
-      await offlineStore.saveTrip(id, $state.snapshot(snapshot));
-      await offlineStore.markPrepared(id, {
-        tileUrls,
-        bytes: plan.tiles.length * 25_000,
-      });
-      prepared = await offlineStore.getPrepared(id);
-      const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
-      usedBytes = estimate?.usage ?? usedBytes;
-    } catch (e) {
-      offlineError = e instanceof Error ? e.message : String(e);
-    } finally {
-      offlineProgress = null;
-    }
-  }
-
-  /** Oublie la préparation hors ligne : tuiles propres à ce voyage retirées du cache. */
-  async function releaseOffline() {
-    const urls = await offlineStore.removePrepared(id);
-    const cache = await caches?.open(TILE_CACHE).catch(() => undefined);
-    if (cache) await Promise.all(urls.map((url) => cache.delete(url)));
-    prepared = null;
-    const estimate = await navigator.storage?.estimate?.().catch(() => undefined);
-    usedBytes = estimate?.usage ?? null;
-  }
-
   function editStay(item: StayItem) {
     if (canEdit) editingStayId = item.stay.id;
   }
@@ -1644,14 +1549,9 @@
   <div class="trip">
     <!-- Le nom du voyage est affiché par la liste déroulante de l'en-tête. -->
     <h1 class="visually-hidden">{trip.name}</h1>
-    {#if !online || notice}
+    {#if notice}
       <div class="trip-banners">
-        {#if !online}
-          <OfflineBanner {savedAt} />
-        {/if}
-        {#if notice}
-          <p class="notice" role="status">{notice}</p>
-        {/if}
+        <p class="notice" role="status">{notice}</p>
       </div>
     {/if}
 
@@ -1797,12 +1697,11 @@
         {hoveredPoi}
         onPickPoi={pickPoi}
         onHoverPoi={(poiId) => (hoveredPoi = poiId)}
-        findBasemapPois={online ? findBasemapPois : undefined}
+        {findBasemapPois}
         {exploring}
-        onToggleExplore={online ? () => toggleSidePanel('explore') : undefined}
+        onToggleExplore={() => toggleSidePanel('explore')}
         searching={sidePanel === 'search'}
-        onToggleSearch={online ? () => toggleSidePanel('search') : undefined}
-        onOffline={online ? openOffline : undefined}
+        onToggleSearch={() => toggleSidePanel('search')}
         onAddPlace={canEdit ? openNewPlace : undefined}
         lines={legLines}
         placing={placing
@@ -2091,20 +1990,6 @@
     />
   {/if}
 
-  {#if offlineOpen && offlinePlan}
-    <OfflineDialog
-      tileCount={offlinePlan.tiles.length}
-      reduced={offlinePlan.reduced}
-      {prepared}
-      {usedBytes}
-      progress={offlineProgress}
-      error={offlineError}
-      onPrepare={prepareOffline}
-      onRelease={releaseOffline}
-      onClose={() => (offlineOpen = false)}
-    />
-  {/if}
-
   {#if reorganizing}
     <ReorganizePanel {fixes} onApply={applyFix} onClose={() => (reorganizing = false)} />
   {/if}
@@ -2132,8 +2017,8 @@
   {#if info}
     <PlaceInfoDialog
       subject={info.subject}
-      loadAbout={online ? placeAbout : undefined}
-      loadForecast={online ? loadPlaceForecast : undefined}
+      loadAbout={placeAbout}
+      loadForecast={loadPlaceForecast}
       onCenter={info.center ? centerOnInfo : undefined}
       onClose={() => (info = null)}
     />
@@ -2202,7 +2087,7 @@
     height: 100%;
   }
 
-  /* Bandeaux (hors ligne, conflit) sous l'en-tête de l'application. */
+  /* Bandeau (conflit) sous l'en-tête de l'application. */
   .trip-banners {
     display: flex;
     flex-direction: column;

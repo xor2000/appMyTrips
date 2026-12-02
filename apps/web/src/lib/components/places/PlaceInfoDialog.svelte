@@ -45,9 +45,9 @@
    */
   interface Props {
     subject: PlaceInfoSubject;
-    /** Wikipédia, Wikidata, Commons, OpenStreetMap ; absent hors ligne. */
+    /** Wikipédia, Wikidata, Commons, OpenStreetMap ; absent : données du voyage seules. */
     loadAbout?: (query: AboutQuery) => Promise<PlaceAbout>;
-    /** Prévisions Open-Meteo ; absent hors ligne. */
+    /** Prévisions Open-Meteo ; absent : pas de météo. */
     loadForecast?: (lat: number, lng: number) => Promise<PlaceForecast | null>;
     /** Centre la carte sur le lieu (absent quand la carte n'est pas affichée). */
     onCenter?: () => void;
