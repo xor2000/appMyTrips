@@ -521,7 +521,7 @@ export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): P
   return { ...ABOUT_DEFAULTS, ...about };
 }
 
-const ABOUT_VERSION = '2';
+const ABOUT_VERSION = '3';
 
 const ABOUT_DEFAULTS: PlaceAbout = {
   wikidata: null,
@@ -533,6 +533,7 @@ const ABOUT_DEFAULTS: PlaceAbout = {
   photos: [],
   practical: null,
   guide: null,
+  history: null,
 };
 
 /** Crée (ou remplace) le trajet d'une paire d'étapes consécutives. */

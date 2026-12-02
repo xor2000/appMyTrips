@@ -68,6 +68,8 @@ export interface PlaceAbout {
   practical: PlacePractical | null;
   /** Guide Wikivoyage du lieu, sinon de la commune qui le contient. */
   guide: WikiGuide | null;
+  /** Section « Histoire » de l'article (texte brut, abrégé), ou null. */
+  history: string | null;
 }
 
 /** Article proche d'un point (geosearch). */
@@ -337,4 +339,68 @@ export function findEntityByNames(
 export function osmWikidataId(tags: Record<string, string> | null): string | null {
   const id = tags?.wikidata?.trim();
   return id && /^Q\d{1,12}$/.test(id) ? id : null;
+}
+
+/** Taille de la section « Histoire » affichée : au-delà, coupée en fin de phrase. */
+const HISTORY_MAX = 1500;
+/** Titres reconnus : « Histoire », « Historique », « History », seuls ou suivis d'un complément. */
+const HISTORY_TITLE = /^(histoire|historique|history)(\s|$)/i;
+/** Sujets qui ne sont pas l'histoire du lieu. */
+const NOT_HISTORY = /^histoire\s+naturelle/i;
+
+/** Titre de section `== Titre ==` (niveau = nombre de « = »), ou null. */
+function heading(line: string): { level: number; title: string } | null {
+  const m = /^(={2,6})\s*(.*?)\s*\1$/.exec(line.trim());
+  return m?.[1] && m[2] ? { level: m[1].length, title: m[2] } : null;
+}
+
+/**
+ * Coupe un texte trop long à la fin d'une phrase (« . », « ! », « ? », éventuellement suivis d'un
+ * guillemet), jamais après une abréviation (mot de 3 lettres au plus ou initiale : « av. J.-C. »,
+ * « St. »), ni avant la moitié de la longueur ; sinon au dernier espace. Termine par « … ».
+ */
+function shorten(text: string): string {
+  if (text.length <= HISTORY_MAX) return text;
+  const cut = text.slice(0, HISTORY_MAX - 2);
+  let end = -1;
+  for (const m of cut.matchAll(/([\p{L}\p{N}»”)]+)([.!?])[»”]?(?=\s)/gu)) {
+    const word = m[1] ?? '';
+    const abbreviation = m[2] === '.' && /^\p{L}{1,3}$/u.test(word);
+    if (!abbreviation) end = (m.index ?? 0) + m[0].length;
+  }
+  if (end < HISTORY_MAX / 2) end = cut.lastIndexOf(' ');
+  return `${cut.slice(0, end > 0 ? end : cut.length).trim()} …`;
+}
+
+/**
+ * Section « Histoire » (ou « Historique », « History », « Histoire du château »…) d'un article,
+ * d'après sa réponse `prop=extracts&explaintext&exsectionformat=wiki` : texte brut jusqu'au titre
+ * suivant de même niveau ou supérieur, sous-titres retirés, paragraphes gardés, abrégé au-delà de
+ * 1 500 caractères (`shorten`). Null sans section ou si elle est vide.
+ */
+export function parseHistorySection(body: unknown): string | null {
+  if (!isRecord(body) || !isRecord(body.query) || !isRecord(body.query.pages)) return null;
+  const page = Object.values(body.query.pages)[0];
+  if (!isRecord(page) || typeof page.extract !== 'string') return null;
+  const lines = page.extract.split('\n');
+  let level = 0;
+  const start = lines.findIndex((l) => {
+    const h = heading(l);
+    if (!h || !HISTORY_TITLE.test(h.title) || NOT_HISTORY.test(h.title)) return false;
+    level = h.level;
+    return true;
+  });
+  if (start < 0) return null;
+  const kept: string[] = [];
+  for (const line of lines.slice(start + 1)) {
+    const h = heading(line);
+    if (h && h.level <= level) break;
+    // Sous-titres retirés : seuls les paragraphes restent.
+    if (!h) kept.push(line.trim());
+  }
+  const text = kept
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  return text ? shorten(text) : null;
 }

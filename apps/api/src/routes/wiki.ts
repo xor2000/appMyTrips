@@ -87,6 +87,7 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
       let entity: WikidataEntity | null = null;
       let article: WikiArticle | null = null;
       let around: NearbyArticle[] = [];
+      let historyFailed = false;
       if (ref) {
         // Entité d'abord : son point (sinon celui fourni) centre les articles proches.
         entity = await wiki.entity(ref);
@@ -120,8 +121,15 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
           article = byName.article;
         }
       }
-      const [summary, named, photos, osmTags] = await Promise.all([
+      const [summary, history, named, photos, osmTags] = await Promise.all([
         article ? wiki.summary(article) : null,
+        // Complément : son échec ne fait pas échouer la fiche (mais la réponse n'est pas gardée).
+        article
+          ? wiki.history(article).catch(() => {
+              historyFailed = true;
+              return null;
+            })
+          : null,
         entity
           ? wiki.labels([
               ...entity.architectIds,
@@ -145,10 +153,12 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
         photos,
         practical,
         guide: entity?.wikivoyage ?? localGuide ?? null,
+        history,
       };
-      // Gardée un jour par le navigateur, sauf une réponse vide (ni entité ni article proche) :
-      // souvent un service Wikimedia momentanément muet, qui laisserait la fiche vide 24 h.
-      const empty = !about.wikidata && about.nearby.length === 0;
+      // Gardée un jour par le navigateur, sauf une réponse vide (ni entité ni article proche) ou
+      // incomplète (texte de l'article en échec) : souvent un service Wikimedia momentanément
+      // muet, qui laisserait la fiche vide ou sans histoire 24 h.
+      const empty = (!about.wikidata && about.nearby.length === 0) || historyFailed;
       c.header('cache-control', empty ? 'no-store' : 'private, max-age=86400');
       return c.json(about);
     } catch {

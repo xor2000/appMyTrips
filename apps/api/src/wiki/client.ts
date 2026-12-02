@@ -4,6 +4,7 @@ import {
   httpUrlOrNull,
   parseCommonsImages,
   parseGeosearch,
+  parseHistorySection,
   parseWikidataEntity,
   parseWikidataLabels,
   parseWikivoyageGuides,
@@ -28,6 +29,8 @@ const MAX_PHOTOS = 12;
 const THUMB_WIDTH = 480;
 /** Délai de Commons : un complément, qui ne doit pas retarder la fiche. */
 const COMMONS_TIMEOUT_MS = 5000;
+/** Délai du texte de l'article (section « Histoire ») : un complément. */
+const HISTORY_TIMEOUT_MS = 3000;
 /** Délai d'une requête SPARQL (le service coupe lui-même à 60 s). */
 const SPARQL_TIMEOUT_MS = 25_000;
 const HEADERS = { 'user-agent': USER_AGENT, accept: 'application/json' };
@@ -190,6 +193,28 @@ export class WikiClient {
         httpUrlOrNull(body.content_urls?.desktop?.page) ??
         wikipediaArticleUrl(article.lang, article.title),
     };
+  }
+
+  /**
+   * Section « Histoire » de l'article (texte brut, abrégé), ou null. Un seul appel : texte complet
+   * de l'article (`prop=extracts`), dont la section est extraite par `parseHistorySection`.
+   */
+  async history(article: WikiArticle): Promise<string | null> {
+    const query = new URLSearchParams({
+      action: 'query',
+      prop: 'extracts',
+      explaintext: '1',
+      exsectionformat: 'wiki',
+      redirects: '1',
+      titles: article.title,
+      format: 'json',
+    }).toString();
+    return parseHistorySection(
+      await this.getJson(
+        `${this.wikipediaBase(article.lang)}/w/api.php?${query}`,
+        HISTORY_TIMEOUT_MS,
+      ),
+    );
   }
 
   /** Articles autour d'un point (rayon en mètres, 10 000 au plus). */

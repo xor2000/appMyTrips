@@ -140,6 +140,15 @@ const SUMMARIES = {
     content_urls: { desktop: { page: 'https://fr.wikipedia.org/wiki/Mus%C3%A9e_du_Louvre' } },
   },
 };
+const LOUVRE_EXTRACT = [
+  'Le musée du Louvre est le plus grand musée d’art du monde.',
+  '',
+  '== Histoire ==',
+  'Le palais du Louvre devient un musée en 1793.',
+  '',
+  '== Collections ==',
+  'Peintures et sculptures.',
+].join('\n');
 const GEOSEARCH = {
   query: {
     geosearch: [
@@ -314,7 +323,15 @@ createServer(async (req, res) => {
     res.statusCode = 404;
     return res.end('{}');
   }
-  if (url.pathname === '/wikipedia/fr/w/api.php') return res.end(JSON.stringify(GEOSEARCH));
+  if (url.pathname === '/wikipedia/fr/w/api.php') {
+    // Texte de l'article (section « Histoire ») : seul le Louvre en a un.
+    if (url.searchParams.get('prop') === 'extracts') {
+      const title = url.searchParams.get('titles');
+      const extract = title === 'Musée du Louvre' ? LOUVRE_EXTRACT : '';
+      return res.end(JSON.stringify({ query: { pages: { 1: { title, extract } } } }));
+    }
+    return res.end(JSON.stringify(GEOSEARCH));
+  }
   if (url.pathname === '/overpass/api/interpreter') {
     const query = new URLSearchParams(await readBody(req)).get('data') ?? '';
     return res.end(JSON.stringify(overpass(query)));
