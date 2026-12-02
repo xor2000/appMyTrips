@@ -16,6 +16,24 @@ test.beforeEach(async ({ context }) => {
   );
   await context.route('https://*.tile.opentopomap.org/**', (route) => route.abort());
   await context.route('https://*.tile.openstreetmap.fr/**', (route) => route.abort());
+  // Prévisions factices (appelées par le navigateur) : l'onglet « Météo » ne dépend pas du réseau.
+  await context.route('https://api.open-meteo.com/**', (route) => {
+    const time = [0, 1, 2, 3].map((d) =>
+      new Date(Date.now() + d * 864e5).toISOString().slice(0, 10),
+    );
+    return route.fulfill({
+      json: {
+        daily: {
+          time,
+          weather_code: [1, 2, 3, 61],
+          temperature_2m_max: [21, 22, 20, 18],
+          temperature_2m_min: [12, 13, 12, 11],
+          precipitation_probability_max: [0, 10, 20, 70],
+        },
+      },
+    });
+  });
+  await context.route('https://air-quality-api.open-meteo.com/**', (route) => route.abort());
 });
 
 const uniqueName = (label: string) => `${label} ${Date.now()}-${Math.floor(Math.random() * 1e4)}`;
