@@ -211,3 +211,48 @@ test('incontournables : liste classée, portée, ajout aux idées par le menu co
     explore.getByRole('group', { name: 'Lieux trouvés' }).getByRole('listitem'),
   ).toHaveCount(3);
 });
+
+test('fiche « Informations » : « Centrer sur la carte » ferme la fiche sans erreur', async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  // Erreurs de la page (les tuiles interceptées donnent « Failed to load resource » : ignorées).
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) {
+      errors.push(m.text());
+    }
+  });
+  await tripCenteredOnLouvre(page);
+  await page.locator('.map-marker', { hasText: '1' }).click();
+  await page.getByTestId('step-popup').getByRole('button', { name: 'Informations' }).click();
+  const info = page.getByRole('dialog', { name: 'Musée du Louvre' });
+  await info.getByRole('button', { name: 'Centrer sur la carte' }).click();
+  await expect(info).toHaveCount(0);
+  // Page toujours affichée (pas de page d'erreur 500), sans erreur.
+  await expect(page.locator('.map-marker', { hasText: '1' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '500' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('fiche « Informations » : lieu nommé dans une autre langue, retrouvé par les libellés Wikidata', async ({
+  page,
+}) => {
+  await tripCenteredOnLouvre(page);
+  // Renommer le lieu efface son entité : la fiche le cherche par son nom.
+  await page.locator('.map-marker', { hasText: '1' }).click();
+  await page.getByTestId('step-popup').getByRole('button', { name: 'Modifier' }).click();
+  const editor = page.getByRole('dialog', { name: 'Modifier l’étape' });
+  await editor.getByLabel('Nom du lieu').fill('Museo del Louvre');
+  await editor.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(editor).toHaveCount(0);
+
+  await page.locator('.map-marker', { hasText: '1' }).click();
+  await page.getByTestId('step-popup').getByRole('button', { name: 'Informations' }).click();
+  const info = page.getByRole('dialog', { name: 'Museo del Louvre' });
+  await expect(info).toContainText('Musée d’art à Paris');
+  await expect(info.getByRole('link', { name: /Site officiel/ })).toHaveAttribute(
+    'href',
+    'https://www.louvre.fr',
+  );
+});

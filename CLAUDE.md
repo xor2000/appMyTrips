@@ -88,6 +88,10 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   s'éloigne de son lieu, d'autant plus qu'il est loin du coin de la carte). Le visuel et sa mise
   en évidence (`scale`) vont sur un élément intérieur (`.pin` dans `TripMap.svelte`). Pour des points nombreux, préférer une couche
   WebGL (source GeoJSON, `setFeatureState`), comme les lieux de la découverte (`lib/map/pois.ts`).
+- **`{@const}` de Svelte 5 = dérivé** : relu après un changement d'état dans un gestionnaire, il est
+  recalculé. Dans `{#if x}{@const v = x.y}`, un clic qui fait `x = null` puis lit `v` lève une
+  erreur (page 500, bouton « Centrer sur la carte » de la fiche, 02/12/2026) : lire la valeur avant
+  de changer l'état, ou passer par une fonction.
 - **Effet Svelte et collection non réactive** : un `$effect` ne dépend que de ce qu'il lit à son
   premier passage. Une prop lue seulement dans une boucle sur une `Map` non réactive (marqueurs de
   `TripMap`), vide au départ, ne crée aucune dépendance : l'effet ne se relance jamais. Lire l'état

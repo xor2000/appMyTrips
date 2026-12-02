@@ -155,7 +155,159 @@ describe('GET /api/wiki/about', () => {
     expect(res.body.summary).toBeNull();
     expect(res.body.facts).toBeNull();
     expect(res.body.nearby).toHaveLength(3);
-    expect(fetcher.mock.calls.some(([u]) => u.includes('wikidata.org'))).toBe(false);
+    // Seul appel à Wikidata : les libellés des articles proches (aucun ne correspond).
+    const wikidata = fetcher.mock.calls
+      .map(([u]) => new URL(u))
+      .filter((u) => u.hostname === 'www.wikidata.org');
+    expect(wikidata).toHaveLength(1);
+    expect(wikidata[0]!.searchParams.get('sites')).toBe('frwiki');
+  });
+
+  describe('nom local (lieu à l’étranger)', () => {
+    const PLAZA_GEO = {
+      query: {
+        geosearch: [
+          { title: 'Place Neuve (Séville)', dist: 40 },
+          { title: 'Hôtel de ville de Séville', dist: 120 },
+          { title: 'Cathédrale de Séville', dist: 650 },
+        ],
+      },
+    };
+    const PLAZA_ENTITY = {
+      entities: {
+        Q9: {
+          id: 'Q9',
+          sitelinks: { frwiki: { title: 'Place Neuve (Séville)' } },
+          claims: {
+            P625: [claim('P625', { latitude: 37.389, longitude: -5.995 }, 'globecoordinate')],
+          },
+        },
+      },
+    };
+    const PLAZA_NAMES = {
+      entities: {
+        Q9: {
+          id: 'Q9',
+          sitelinks: { frwiki: { title: 'Place Neuve (Séville)' } },
+          labels: { es: { language: 'es', value: 'Plaza Nueva' } },
+        },
+        Q10: {
+          id: 'Q10',
+          sitelinks: { frwiki: { title: 'Hôtel de ville de Séville' } },
+          labels: { es: { language: 'es', value: 'Casa Consistorial de Sevilla' } },
+        },
+      },
+    };
+    const PLAZA_SUMMARY = {
+      title: 'Place Neuve (Séville)',
+      extract: 'La place Neuve est une place de Séville.',
+    };
+    const isOverpass = (url: URL) =>
+      url.hostname === 'overpass-api.de' || url.hostname === 'overpass.private.coffee';
+
+    function seville(osmTags: Record<string, string> | null = null) {
+      return fakeFetch((url) => {
+        if (isOverpass(url)) return json({ elements: osmTags ? [{ tags: osmTags }] : [] });
+        if (url.hostname === 'www.wikidata.org') {
+          if (url.searchParams.get('props') === 'labels|aliases|sitelinks') {
+            return json(PLAZA_NAMES);
+          }
+          if (url.searchParams.get('ids') === 'Q999') {
+            return json({ entities: { Q999: { id: 'Q999', missing: '' } } });
+          }
+          if (url.searchParams.get('props')?.startsWith('labels')) return json({ entities: {} });
+          return json(PLAZA_ENTITY);
+        }
+        if (url.pathname.startsWith('/api/rest_v1/page/summary/')) return json(PLAZA_SUMMARY);
+        if (url.pathname === '/w/api.php') return json(PLAZA_GEO);
+        return json({}, 404);
+      });
+    }
+    const query = `name=${encodeURIComponent('Plaza Nueva')}&lat=37.389&lng=-5.995`;
+
+    it('libellés Wikidata dans toutes les langues des articles proches (300 m)', async () => {
+      const fetcher = seville();
+      const res = await wikiCaller(fetcher)(ALICE, 'GET', `/api/wiki/about?${query}`);
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBe('Q9');
+      expect(res.body.summary.title).toBe('Place Neuve (Séville)');
+      expect(res.body.nearby.map((a: { title: string }) => a.title)).toEqual([
+        'Hôtel de ville de Séville',
+        'Cathédrale de Séville',
+      ]);
+      const names = fetcher.mock.calls
+        .map(([u]) => new URL(u))
+        .find((u) => u.hostname === 'www.wikidata.org' && u.searchParams.get('titles'));
+      // Articles à moins de 300 m seulement, libellés et alias de toutes les langues.
+      expect(names?.searchParams.get('titles')).toBe(
+        'Place Neuve (Séville)|Hôtel de ville de Séville',
+      );
+      expect(names?.searchParams.get('props')).toBe('labels|aliases|sitelinks');
+      expect(names?.searchParams.get('languages')).toBeNull();
+    });
+
+    it('tag `wikidata` de l’élément OSM : entité prise directement, même sans nom ressemblant', async () => {
+      const fetcher = seville({ wikidata: 'Q9', name: 'Plaza Nueva' });
+      const res = await wikiCaller(fetcher)(
+        ALICE,
+        'GET',
+        `/api/wiki/about?${query.replace('Plaza%20Nueva', 'Point%20sur%20la%20carte')}&osm=W77`,
+      );
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBe('Q9');
+      expect(res.body.summary.title).toBe('Place Neuve (Séville)');
+      const wikidata = fetcher.mock.calls
+        .map(([u]) => new URL(u))
+        .filter((u) => u.hostname === 'www.wikidata.org');
+      // Entité du tag lue par son identifiant (la recherche par le nom, menée en parallèle,
+      // ne trouve rien pour « Point sur la carte »).
+      expect(wikidata.some((u) => u.searchParams.get('ids') === 'Q9')).toBe(true);
+    });
+
+    it('libellés Wikidata indisponibles : articles proches renvoyés quand même', async () => {
+      const fetcher = fakeFetch((url) =>
+        url.hostname === 'www.wikidata.org'
+          ? json({}, 503)
+          : url.pathname === '/w/api.php'
+            ? json(PLAZA_GEO)
+            : json({}, 404),
+      );
+      const res = await wikiCaller(fetcher)(ALICE, 'GET', `/api/wiki/about?${query}`);
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBeNull();
+      expect(res.body.nearby).toHaveLength(3);
+    });
+
+    it('tag OSM invalide, multiple ou périmé : recherche par le nom', async () => {
+      for (const wikidata of ['Q1;Q2', 'abc', 'Q999']) {
+        const res = await wikiCaller(seville({ wikidata }))(
+          ALICE,
+          'GET',
+          `/api/wiki/about?${query}&osm=W77`,
+        );
+        expect(res.body.wikidata).toBe('Q9');
+        expect(res.body.summary.title).toBe('Place Neuve (Séville)');
+      }
+    });
+
+    it('nom plus long que le libellé (hôtel du même nom) : pas de fiche du monument voisin', async () => {
+      const res = await wikiCaller(seville())(
+        ALICE,
+        'GET',
+        `/api/wiki/about?name=${encodeURIComponent('Hotel Plaza Nueva')}&lat=37.389&lng=-5.995`,
+      );
+      expect(res.body.wikidata).toBeNull();
+      expect(res.body.summary).toBeNull();
+    });
+
+    it('tag OSM absent : recherche par le nom comme avant', async () => {
+      const res = await wikiCaller(seville({ name: 'Plaza Nueva' }))(
+        ALICE,
+        'GET',
+        `/api/wiki/about?${query}&osm=W77`,
+      );
+      expect(res.body.wikidata).toBe('Q9');
+    });
   });
 
   it('paramètres invalides : 400', async () => {

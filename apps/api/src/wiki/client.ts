@@ -98,6 +98,21 @@ export class WikiClient {
     );
   }
 
+  /**
+   * Entités des articles français `titles` (au plus 50), avec leurs libellés et alias dans toutes
+   * les langues : réponse brute de `wbgetentities`, lue par `findEntityByNames`.
+   */
+  async namesOf(titles: string[]): Promise<unknown> {
+    if (titles.length === 0) return null;
+    return this.wikidataApi({
+      action: 'wbgetentities',
+      sites: 'frwiki',
+      titles: titles.slice(0, 50).join('|'),
+      props: 'labels|aliases|sitelinks',
+      sitefilter: 'frwiki',
+    });
+  }
+
   /** Libellés (français, sinon anglais) et guides Wikivoyage d'au plus 50 entités, en un appel. */
   async labels(
     ids: string[],

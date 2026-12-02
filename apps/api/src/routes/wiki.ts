@@ -1,5 +1,7 @@
 import {
   findArticleByName,
+  findEntityByNames,
+  osmWikidataId,
   placePractical,
   parseWikiRef,
   placeFacts,
@@ -21,6 +23,39 @@ const NEARBY_RADIUS_M = 1000;
 /** Rayon dans lequel un article est rapproché d'un lieu par son nom. */
 const MATCH_RADIUS_M = 300;
 const NEARBY_COUNT = 5;
+
+/**
+ * Article et entité d'un lieu sans référence, par son nom, dans les articles à moins de 300 m :
+ * d'abord les titres français, puis les libellés et alias Wikidata de toutes les langues (nom local
+ * « Plaza Nueva » face au titre « Place Neuve (Séville) »). Renvoie aussi les articles proches.
+ */
+async function findByName(
+  wiki: WikiClient,
+  point: { lat: number; lng: number },
+  name: string,
+): Promise<{
+  around: NearbyArticle[];
+  article: WikiArticle | null;
+  entity: WikidataEntity | null;
+}> {
+  const around = await wiki.nearby('fr', point, NEARBY_RADIUS_M);
+  const close = around.filter((a) => a.distanceM <= MATCH_RADIUS_M);
+  const title = findArticleByName(close, name);
+  if (title) {
+    const article = { lang: 'fr', title };
+    return { around, article, entity: await wiki.entity(article) };
+  }
+  const titles = close.map((a) => a.title);
+  // Complément : son échec ne fait pas échouer la fiche.
+  const names = await wiki.namesOf(titles).catch(() => null);
+  const found = findEntityByNames(names, titles, name);
+  if (!found) return { around, article: null, entity: null };
+  return {
+    around,
+    article: { lang: 'fr', title: found.title },
+    entity: await wiki.entity({ wikidata: found.id }),
+  };
+}
 
 /** Informations Wikipédia et Wikidata sur un lieu (« À propos »). */
 export function wikiRoutes(fetchImpl: typeof fetch) {
@@ -59,13 +94,23 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
         const center = entity?.coords ?? point;
         if (center) around = await wiki.nearby(article?.lang ?? 'fr', center, NEARBY_RADIUS_M);
       } else if (name && point) {
-        // Une seule recherche autour du point : rapprochement par le nom et articles proches.
-        around = await wiki.nearby('fr', point, NEARBY_RADIUS_M);
-        const close = around.filter((a) => a.distanceM <= MATCH_RADIUS_M);
-        const title = findArticleByName(close, name);
-        if (title) {
-          article = { lang: 'fr', title };
-          entity = await wiki.entity(article);
+        // Deux pistes menées en parallèle : l'entité du tag `wikidata` de l'élément OSM (la plus
+        // sûre, mais Overpass peut être lent) et le rapprochement par le nom dans les articles
+        // proches. L'entité OSM l'emporte quand elle existe.
+        const [osmEntity, byName] = await Promise.all([
+          tags.then((t) => {
+            const id = osmWikidataId(t);
+            return id ? wiki.entity({ wikidata: id }) : null;
+          }),
+          findByName(wiki, point, name),
+        ]);
+        around = byName.around;
+        if (osmEntity) {
+          entity = osmEntity;
+          article = osmEntity.article;
+        } else {
+          entity = byName.entity;
+          article = byName.article;
         }
       }
       const [summary, named, photos, osmTags] = await Promise.all([
