@@ -158,7 +158,10 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - **Réponses d'API mises en cache par le navigateur** (`cache-control: max-age`, ex.
   `/api/wiki/about` 24 h) : après un déploiement, le front peut recevoir une réponse de la version
   précédente. Tout champ ajouté à une telle réponse doit recevoir une valeur par défaut côté client
-  (`placeAbout` de `lib/api.ts`), sinon page d'erreur 500 (constaté le 02/12/2026).
+  (`placeAbout` de `lib/api.ts`), sinon page d'erreur 500 (constaté le 02/12/2026). Quand l'API
+  change ce qu'elle trouve, incrémenter `ABOUT_VERSION` (paramètre `v`) : sinon le navigateur
+  ressert l'ancienne réponse un jour. Une réponse vide (ni entité ni article proche) n'est jamais
+  mise en cache (`no-store`).
 - **Fenêtres à onglets** (fenêtre du lieu, fiche « Informations » ; `Tabs` et `TabPanel`) : les
   panneaux masqués restent montés. En e2e, `fill`, `check`, `selectOption` et les clics exigent un
   champ visible : afficher d'abord l'onglet (`showTab(dialog, 'Organisation')` de

@@ -106,3 +106,19 @@ l'e2e).
   plus relue quand c'est la référence déjà introuvable (test) ; test d'une référence sans position.
   Laissé : une référence « langue:titre » vers une page disparue garde son titre comme article et
   ne se replie pas sur le nom (cas rare : références d'Explorer ; noté dans la spécification).
+
+## Suite du 02/12 : la vraie cause, le cache du navigateur
+
+- Enquête dans Chrome (session de l'utilisateur) : l'étape « Plaza Nueva » n'a **pas** de
+  référence Wikidata (`wikidata: null`, `osmRef: N3826639855`) ; l'hypothèse précédente était
+  fausse. La requête de la fiche, rejouée sans cache, trouve bien Q5518485 et « Place Neuve
+  (Séville) ». Le navigateur, lui, servait pour la même URL une réponse vide de 14:53 GMT,
+  gardée 24 h (`private, max-age=86400`) : un lieu sans référence garde la même URL d'une version
+  à l'autre.
+- Correction : `placeAbout` ajoute `v=2` (`ABOUT_VERSION`) à l'URL, ce qui écarte les réponses
+  déjà en cache ; l'API renvoie `no-store` pour une réponse vide (ni entité ni article proche),
+  pour qu'un service momentanément muet ne fige pas une fiche vide une journée. Piège noté dans
+  `CLAUDE.md`.
+- Tests vus en échec avant le code : `api.test.ts` (paramètre `v`), `test/wiki.test.ts`
+  (`cache-control` d'une réponse utile et d'une réponse vide).
+- Non élucidé : pourquoi la réponse de 14:53 était vide (Wikipédia muet ou limité à ce moment ?).

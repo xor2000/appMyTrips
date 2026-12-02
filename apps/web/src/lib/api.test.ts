@@ -344,17 +344,19 @@ describe('découverte de lieux', () => {
     expect(await placeAbout({ ref: 'fr:Musée du Louvre' }, fetcher)).toMatchObject({
       wikidata: 'Q1',
     });
-    expect(firstCall(fetcher)[0]).toBe('/api/wiki/about?ref=fr%3AMus%C3%A9e+du+Louvre');
+    expect(firstCall(fetcher)[0]).toBe('/api/wiki/about?ref=fr%3AMus%C3%A9e+du+Louvre&v=2');
     const byName = json(200, { wikidata: null });
     await placeAbout({ name: 'Louvre', lat: 48.86, lng: 2.33 }, byName);
-    expect(firstCall(byName)[0]).toBe('/api/wiki/about?name=Louvre&lat=48.86&lng=2.33');
+    expect(firstCall(byName)[0]).toBe('/api/wiki/about?name=Louvre&lat=48.86&lng=2.33&v=2');
     const withOsm = json(200, { wikidata: null });
     await placeAbout({ ref: 'Q1', osm: 'N12' }, withOsm);
-    expect(firstCall(withOsm)[0]).toBe('/api/wiki/about?ref=Q1&osm=N12');
+    expect(firstCall(withOsm)[0]).toBe('/api/wiki/about?ref=Q1&osm=N12&v=2');
     // Référence avec nom et position : tout est envoyé (repli de l'API par le nom).
     const both = json(200, { wikidata: null });
     await placeAbout({ ref: 'Q1', name: 'Plaza Nueva', lat: 37.39, lng: -5.99 }, both);
-    expect(firstCall(both)[0]).toBe('/api/wiki/about?ref=Q1&name=Plaza+Nueva&lat=37.39&lng=-5.99');
+    expect(firstCall(both)[0]).toBe(
+      '/api/wiki/about?ref=Q1&name=Plaza+Nueva&lat=37.39&lng=-5.99&v=2',
+    );
   });
 
   it('réponse d’une version antérieure (cache HTTP du navigateur) : champs absents complétés', async () => {

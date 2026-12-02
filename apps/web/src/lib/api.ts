@@ -498,11 +498,16 @@ export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): P
     params.set('lng', String(query.lng));
   }
   if (query.osm) params.set('osm', query.osm);
+  // Version de la réponse : l'incrémenter quand l'API change ce qu'elle trouve, pour écarter les
+  // réponses gardées 24 h par le navigateur (une ancienne réponse vide restait affichée).
+  params.set('v', ABOUT_VERSION);
   const about = await request<Partial<PlaceAbout>>(fetcher, `/api/wiki/about?${params}`);
   // La réponse est gardée 24 h par le navigateur (`cache-control`) : une réponse d'une version
   // antérieure de l'API n'a pas les champs ajoutés depuis, que la fiche lit sans précaution.
   return { ...ABOUT_DEFAULTS, ...about };
 }
+
+const ABOUT_VERSION = '2';
 
 const ABOUT_DEFAULTS: PlaceAbout = {
   wikidata: null,

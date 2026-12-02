@@ -144,6 +144,21 @@ describe('GET /api/wiki/about', () => {
     expect(fetcher.mock.calls.filter(([u]) => u.includes('list=geosearch'))).toHaveLength(1);
   });
 
+  it('réponse utile gardée un jour par le navigateur ; réponse vide jamais', async () => {
+    const full = await wikiCaller(wikimedia())(ALICE, 'GET', '/api/wiki/about?ref=Q123');
+    expect(full.headers.get('cache-control')).toBe('private, max-age=86400');
+    // Ni entité ni article proche (service momentanément muet, lieu isolé) : pas de mise en
+    // cache, sinon la fiche resterait vide une journée.
+    const empty = await wikiCaller(wikimedia({ geo: { query: { geosearch: [] } } }))(
+      ALICE,
+      'GET',
+      `/api/wiki/about?name=${encodeURIComponent('Boulangerie Paul')}&lat=45.76&lng=4.82`,
+    );
+    expect(empty.status).toBe(200);
+    expect(empty.body.nearby).toEqual([]);
+    expect(empty.headers.get('cache-control')).toBe('no-store');
+  });
+
   it('sans référence ni article ressemblant : seulement les articles proches', async () => {
     const fetcher = wikimedia();
     const res = await wikiCaller(fetcher)(
