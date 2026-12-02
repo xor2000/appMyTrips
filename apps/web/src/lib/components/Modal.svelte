@@ -12,6 +12,20 @@
     role?: 'dialog' | 'alertdialog';
     /** Fenêtre large (980 px), pour un formulaire en deux colonnes. */
     wide?: boolean;
+    /** Fenêtre moyenne (720 px). */
+    medium?: boolean;
+    /**
+     * Contenu de hauteur variable (fiche « Informations ») : fenêtre ancrée en haut (l'en-tête ne
+     * bouge pas quand la hauteur change) ; seul le contenu défile, en-tête et actions restent
+     * visibles.
+     */
+    steady?: boolean;
+    /** Élément à gauche du titre (ex. icône du type de lieu). */
+    lead?: Snippet;
+    /** Sous-titre mis en forme, à la place du texte `subtitle`. */
+    subtitleContent?: Snippet;
+    /** Sous le titre et le sous-titre (ex. actions de l'en-tête). */
+    headExtra?: Snippet;
     onClose: () => void;
     children: Snippet;
     actions?: Snippet;
@@ -23,6 +37,11 @@
     hidden = false,
     role = 'dialog',
     wide = false,
+    medium = false,
+    steady = false,
+    lead,
+    subtitleContent,
+    headExtra,
     onClose,
     children,
     actions,
@@ -52,20 +71,28 @@
 <svelte:window onkeydown={onKeydown} />
 
 <!-- Fenêtre façon maquette de référence : fond assombri et flouté, en-tête avec croix. -->
-<div class="backdrop" {hidden}>
+<div class="backdrop" class:steady {hidden}>
   <div
     class="panel"
     class:wide
+    class:medium
+    class:steady
     {role}
     aria-modal="true"
     aria-labelledby={titleId}
-    aria-describedby={subtitle ? subtitleId : undefined}
+    aria-describedby={subtitle || subtitleContent ? subtitleId : undefined}
     bind:this={panel}
   >
     <div class="head">
+      {#if lead}{@render lead()}{/if}
       <div class="titles">
         <h2 id={titleId}>{title}</h2>
-        {#if subtitle}<p id={subtitleId} class="subtitle">{subtitle}</p>{/if}
+        {#if subtitleContent}
+          <p id={subtitleId} class="subtitle">{@render subtitleContent()}</p>
+        {:else if subtitle}
+          <p id={subtitleId} class="subtitle">{subtitle}</p>
+        {/if}
+        {#if headExtra}{@render headExtra()}{/if}
       </div>
       <button type="button" class="icon-btn" aria-label="Fermer la fenêtre" onclick={onClose}>
         <X size={18} />
@@ -111,12 +138,45 @@
     width: min(980px, 100%);
   }
 
+  .panel.medium {
+    width: min(720px, 100%);
+  }
+
+  /* Ancrée en haut : un changement de hauteur ne déplace que le bas de la fenêtre. */
+  .backdrop.steady {
+    place-items: start center;
+    padding-top: max(18px, 6vh);
+  }
+
+  .panel.steady {
+    max-height: calc(100dvh - max(18px, 6vh) - 18px);
+    overflow: hidden;
+    transition: width 0.2s ease;
+  }
+
+  .panel.steady .content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .panel.steady {
+      transition: none;
+    }
+  }
+
   .head {
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
     gap: 10px;
     padding: 20px 20px 4px;
+  }
+
+  .titles {
+    flex: 1;
+    min-width: 0;
   }
 
   h2 {

@@ -186,14 +186,14 @@ test('marqueur « H » d’un hébergement : popup avec nom et dates, « Modifie
   await expect(stayDialog).toBeVisible();
   await stayDialog.getByRole('button', { name: 'Fermer la fenêtre' }).click();
 
-  // Fiche « Informations » de l'hébergement : dates du séjour dans les infos pratiques.
+  // Fiche « Informations » de l'hébergement : peu de contenu, donc sans onglets ; dates du
+  // séjour affichées directement.
   await page.locator('.map-marker', { hasText: 'H' }).click();
   await popup.getByRole('button', { name: 'Informations' }).click();
   const info = page.getByRole('dialog', { name: 'Hôtel des Arts' });
-  await info.getByRole('tab', { name: 'Infos pratiques' }).click();
-  await expect(info.getByRole('tabpanel', { name: 'Infos pratiques' })).toContainText(
-    'Départ 12 juillet 2026 · 10:00',
-  );
+  await expect(info).toContainText('Départ 12 juillet 2026 · 10:00');
+  await expect(info.getByRole('tab')).toHaveCount(0);
+  await expect(info.getByRole('button', { name: 'Centrer sur la carte' })).toBeVisible();
   await info.getByRole('button', { name: 'Fermer', exact: true }).click();
 
   // Suppression depuis l'info-bulle, après confirmation.
