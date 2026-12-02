@@ -475,10 +475,14 @@ export async function topPlaces(
 
 /** Lieu à décrire : article lié (« Q123 » ou « langue:titre »), sinon nom et position. */
 /**
- * Lieu à décrire : article ou entité (`ref`), sinon nom et position ; `osm` (« N123 ») ajoute les
- * informations pratiques d'OpenStreetMap.
+ * Lieu à décrire : article ou entité (`ref`), sinon nom et position ; avec `ref`, le nom et la
+ * position permettent à l'API de chercher par le nom quand la référence ne donne rien. `osm`
+ * (« N123 ») ajoute les informations pratiques d'OpenStreetMap.
  */
-export type AboutQuery = ({ ref: string } | { name: string; lat: number; lng: number }) & {
+export type AboutQuery = (
+  | { ref: string; name?: string; lat?: number; lng?: number }
+  | { name: string; lat: number; lng: number }
+) & {
   osm?: string;
 };
 
@@ -487,11 +491,12 @@ export type AboutQuery = ({ ref: string } | { name: string; lat: number; lng: nu
  * informations pratiques, guide Wikivoyage.
  */
 export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): Promise<PlaceAbout> {
-  const params = new URLSearchParams(
-    'ref' in query
-      ? { ref: query.ref }
-      : { name: query.name, lat: String(query.lat), lng: String(query.lng) },
-  );
+  const params = new URLSearchParams('ref' in query ? { ref: query.ref } : {});
+  if (query.name !== undefined && query.lat !== undefined && query.lng !== undefined) {
+    params.set('name', query.name);
+    params.set('lat', String(query.lat));
+    params.set('lng', String(query.lng));
+  }
   if (query.osm) params.set('osm', query.osm);
   const about = await request<Partial<PlaceAbout>>(fetcher, `/api/wiki/about?${params}`);
   // La réponse est gardée 24 h par le navigateur (`cache-control`) : une réponse d'une version

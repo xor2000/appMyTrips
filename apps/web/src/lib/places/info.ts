@@ -58,9 +58,10 @@ function aboutQuery(
   lng: number | null,
   osmRef: string | null,
 ): AboutQuery | null {
-  if (ref) return withOsm({ ref }, osmRef);
-  if (lat === null || lng === null) return null;
-  return withOsm({ name, lat, lng }, osmRef);
+  const at = lat !== null && lng !== null ? { name, lat, lng } : null;
+  // Nom et position joints à la référence : l'API cherche par le nom si l'entité est introuvable.
+  if (ref) return withOsm({ ref, ...at }, osmRef);
+  return at ? withOsm(at, osmRef) : null;
 }
 
 const BLANK = {

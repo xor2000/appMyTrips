@@ -129,7 +129,14 @@ describe('ExplorePanel', () => {
 
   it('affiche le détail d’un lieu sélectionné, avec son résumé Wikipédia chargé à la demande', async () => {
     const props = setup({ selectedId: 'osm:N1000' });
-    expect(props.loadAbout).toHaveBeenCalledWith({ ref: 'Q19675' });
+    const louvre = POIS.find((p) => p.id === 'osm:N1000')!;
+    // Nom et position joints : repli de l'API si l'entité est introuvable.
+    expect(props.loadAbout).toHaveBeenCalledWith({
+      ref: 'Q19675',
+      name: 'Musée du Louvre',
+      lat: louvre.lat,
+      lng: louvre.lng,
+    });
     expect(await screen.findByText('Le plus grand musée d’art du monde.')).toBeTruthy();
     expect(screen.getByRole('img', { name: 'Musée du Louvre' })).toBeTruthy();
   });

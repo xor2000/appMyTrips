@@ -85,3 +85,24 @@ l'e2e).
 ## Reste à faire
 
 - Contrôle contre les vrais services Wikidata et Overpass (Plaza Nueva, Séville).
+
+## Suite du 02/12 : « Plaza Nueva » toujours vide en production
+
+- Constaté après le déploiement : la fiche de « Plaza Nueva » restait vide, sans même « À voir
+  autour » ni « Wikidata » dans les sources. Les vraies données conviennent pourtant : article
+  « Place Neuve (Séville) » à 54 m, entité Q5518485 de libellé espagnol « Plaza Nueva ».
+- Cause la plus probable (la base de production n'a pas pu être lue pour le confirmer) : l'étape a
+  une référence Wikidata qui ne donne aucune entité. Le front n'envoyait alors que `ref`, sans
+  position : ni article, ni articles proches, ni recherche par le nom.
+- Correction : `aboutQuery` (`lib/places/info.ts`) joint le nom et la position à la référence,
+  `placeAbout` les envoie ; la route se replie sur la recherche par le nom (tag OSM, titres,
+  libellés) quand la référence ne donne ni entité ni article. Les URL changeant, le cache de 24 h
+  du navigateur ne ressert pas l'ancienne réponse.
+- Tests (vus en échec avant le code) : `api.test.ts` (paramètres envoyés), `info.test.ts`
+  (référence avec nom et position), `test/wiki.test.ts` (référence `Q999` introuvable → place
+  retrouvée par son nom).
+- Revue indépendante (1 important, 3 mineurs) : les lieux d'« Explorer la zone » (`PoiCard`)
+  envoyaient encore la référence seule → nom et position joints (test) ; l'entité du tag OSM n'est
+  plus relue quand c'est la référence déjà introuvable (test) ; test d'une référence sans position.
+  Laissé : une référence « langue:titre » vers une page disparue garde son titre comme article et
+  ne se replie pas sur le nom (cas rare : références d'Explorer ; noté dans la spécification).

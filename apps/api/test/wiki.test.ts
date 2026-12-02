@@ -300,6 +300,37 @@ describe('GET /api/wiki/about', () => {
       expect(res.body.summary).toBeNull();
     });
 
+    it('référence sans entité (supprimée, invalide) : repli sur le nom et la position', async () => {
+      const res = await wikiCaller(seville())(ALICE, 'GET', `/api/wiki/about?ref=Q999&${query}`);
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBe('Q9');
+      expect(res.body.summary.title).toBe('Place Neuve (Séville)');
+      expect(res.body.nearby.length).toBeGreaterThan(0);
+    });
+
+    it('référence sans entité ni position : réponse vide, sans recherche par le nom', async () => {
+      const fetcher = seville();
+      const res = await wikiCaller(fetcher)(ALICE, 'GET', '/api/wiki/about?ref=Q999');
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBeNull();
+      expect(res.body.nearby).toEqual([]);
+      expect(fetcher.mock.calls.some(([u]) => u.includes('geosearch'))).toBe(false);
+    });
+
+    it('référence introuvable reprise du tag OSM : entité non relue', async () => {
+      const fetcher = seville({ wikidata: 'Q999' });
+      const res = await wikiCaller(fetcher)(
+        ALICE,
+        'GET',
+        `/api/wiki/about?ref=Q999&${query}&osm=W77`,
+      );
+      expect(res.body.wikidata).toBe('Q9');
+      const q999 = fetcher.mock.calls.filter(
+        ([u]) => new URL(u).searchParams.get('ids') === 'Q999',
+      );
+      expect(q999).toHaveLength(1);
+    });
+
     it('tag OSM absent : recherche par le nom comme avant', async () => {
       const res = await wikiCaller(seville({ name: 'Plaza Nueva' }))(
         ALICE,
