@@ -351,6 +351,10 @@ describe('découverte de lieux', () => {
     const withOsm = json(200, { wikidata: null });
     await placeAbout({ ref: 'Q1', osm: 'N12' }, withOsm);
     expect(firstCall(withOsm)[0]).toBe('/api/wiki/about?ref=Q1&osm=N12');
+    // Référence avec nom et position : tout est envoyé (repli de l'API par le nom).
+    const both = json(200, { wikidata: null });
+    await placeAbout({ ref: 'Q1', name: 'Plaza Nueva', lat: 37.39, lng: -5.99 }, both);
+    expect(firstCall(both)[0]).toBe('/api/wiki/about?ref=Q1&name=Plaza+Nueva&lat=37.39&lng=-5.99');
   });
 
   it('réponse d’une version antérieure (cache HTTP du navigateur) : champs absents complétés', async () => {

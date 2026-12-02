@@ -41,12 +41,18 @@ describe('fiche « Informations » : un même modèle pour toutes les sources de
     });
   });
 
-  it('entité Wikidata connue : référence directe ; idée : « Idée », météo du jour', () => {
+  it('entité Wikidata connue : référence, avec nom et position ; idée : « Idée », météo du jour', () => {
     const info = stepInfo(makeStep({ dayId: null, wikidata: 'Q19675', osmRef: null }), days);
     expect(info.category).toBe('Musée · Idée');
     expect(info.weatherDate).toBeNull();
     expect(info.visit).toBeNull();
-    expect(info.about).toEqual({ ref: 'Q19675' });
+    // Nom et position joints : repli de l'API si l'entité est introuvable.
+    expect(info.about).toEqual({
+      ref: 'Q19675',
+      name: 'Musée du Louvre',
+      lat: 48.8606,
+      lng: 2.3376,
+    });
   });
 
   it('référence OSM hors format : recherche sans informations pratiques', () => {
@@ -99,7 +105,14 @@ describe('fiche « Informations » : un même modèle pour toutes les sources de
       openingHours: 'Tu-Su 11:00-18:00',
       durationMin: null,
       photoUrl: null,
-      about: { ref: 'Q1', osm: 'N2001' },
+      // Nom et position joints à la référence : repli de l'API si l'entité est introuvable.
+      about: {
+        ref: 'Q1',
+        name: 'Musée des Arts décoratifs',
+        lat: expect.any(Number),
+        lng: expect.any(Number),
+        osm: 'N2001',
+      },
     });
   });
 

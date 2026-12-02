@@ -17,10 +17,14 @@
 
   let { poi, selected, added, onSelect, onContextMenu, loadAbout }: Props = $props();
 
-  /** Article lié par OSM, sinon recherche par le nom autour du lieu. */
+  /**
+   * Article lié par OSM, sinon recherche par le nom autour du lieu. Nom et position joints à la
+   * référence : l'API cherche par le nom si l'entité est introuvable.
+   */
   const query = $derived.by((): AboutQuery => {
     const ref = wikiRef(poi);
-    return ref ? { ref } : { name: poi.name, lat: poi.lat, lng: poi.lng };
+    const at = { name: poi.name, lat: poi.lat, lng: poi.lng };
+    return ref ? { ref, ...at } : at;
   });
 </script>
 

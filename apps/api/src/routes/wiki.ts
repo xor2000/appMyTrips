@@ -92,15 +92,22 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
         entity = await wiki.entity(ref);
         article = entity?.article ?? ('wikidata' in ref ? null : ref);
         const center = entity?.coords ?? point;
-        if (center) around = await wiki.nearby(article?.lang ?? 'fr', center, NEARBY_RADIUS_M);
-      } else if (name && point) {
+        if ((entity || article) && center) {
+          around = await wiki.nearby(article?.lang ?? 'fr', center, NEARBY_RADIUS_M);
+        }
+      }
+      // Sans référence, ou référence qui ne donne rien (entité supprimée, identifiant erroné) :
+      // recherche par le nom et la position, quand ils sont fournis.
+      if (!entity && !article && name && point) {
         // Deux pistes menées en parallèle : l'entité du tag `wikidata` de l'élément OSM (la plus
         // sûre, mais Overpass peut être lent) et le rapprochement par le nom dans les articles
         // proches. L'entité OSM l'emporte quand elle existe.
         const [osmEntity, byName] = await Promise.all([
           tags.then((t) => {
             const id = osmWikidataId(t);
-            return id ? wiki.entity({ wikidata: id }) : null;
+            // Même identifiant que la référence déjà introuvable : inutile de le relire.
+            const known = ref && 'wikidata' in ref ? ref.wikidata : null;
+            return id && id !== known ? wiki.entity({ wikidata: id }) : null;
           }),
           findByName(wiki, point, name),
         ]);
