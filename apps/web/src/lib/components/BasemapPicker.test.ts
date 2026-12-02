@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
 import BasemapPicker from './BasemapPicker.svelte';
 
@@ -84,6 +84,19 @@ describe('BasemapPicker', () => {
     expect(onOverlayChange).toHaveBeenCalledWith('hiking', true);
     expect(onSelect).not.toHaveBeenCalled();
     expect(screen.getByRole('menu')).toBeTruthy();
+  });
+
+  it('sections nommées : « Fond » (choix unique) puis un groupe par thème de calques', async () => {
+    await open('plan');
+    const names = ['Fond', 'Activités', 'Feux de forêt', 'Météo'];
+    for (const name of names) expect(screen.getByRole('group', { name })).toBeTruthy();
+    const fonds = within(screen.getByRole('group', { name: 'Fond' }));
+    expect(fonds.getAllByRole('menuitemradio')).toHaveLength(7);
+    expect(fonds.queryAllByRole('menuitemcheckbox')).toHaveLength(0);
+    const meteo = within(screen.getByRole('group', { name: 'Météo' }));
+    expect(meteo.getAllByRole('menuitemcheckbox').map((i) => i.textContent?.trim())).toEqual([
+      'Radar de pluie',
+    ]);
   });
 
   it('calque affiché : case cochée, un clic le retire', async () => {

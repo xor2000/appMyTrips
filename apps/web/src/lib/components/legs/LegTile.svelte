@@ -204,6 +204,8 @@
     border: 1.5px dashed var(--line);
     border-radius: var(--radius-pill);
     background: var(--surface);
+    /* Flotte au-dessus des cartes voisines : l'ombre le détache de leurs bords. */
+    box-shadow: var(--shadow-float);
     color: var(--muted);
     font-size: 12px;
     white-space: nowrap;

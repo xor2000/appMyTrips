@@ -85,6 +85,9 @@ test('une heure fixe en conflit : « Réorganiser », appliquer, puis Ctrl+Z', a
   await editor.getByLabel('Heure', { exact: true }).fill('10:00');
   await editor.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(card(page, 'Musée d’Orsay')).toContainText('Conflit +25 min');
+  // Les pastilles (conflit, heure fixe) passent sous le nom plutôt que de le tronquer.
+  const orsayName = card(page, 'Musée d’Orsay').getByText('Musée d’Orsay', { exact: true });
+  expect(await orsayName.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const banner = page.getByRole('status').filter({ hasText: 'conflit' });
   await expect(banner).toContainText('1 conflit');
   await expect(page.getByRole('tab', { name: /J1.*à revoir/ })).toBeVisible();
