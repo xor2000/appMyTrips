@@ -146,7 +146,10 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
         practical,
         guide: entity?.wikivoyage ?? localGuide ?? null,
       };
-      c.header('cache-control', 'private, max-age=86400');
+      // Gardée un jour par le navigateur, sauf une réponse vide (ni entité ni article proche) :
+      // souvent un service Wikimedia momentanément muet, qui laisserait la fiche vide 24 h.
+      const empty = !about.wikidata && about.nearby.length === 0;
+      c.header('cache-control', empty ? 'no-store' : 'private, max-age=86400');
       return c.json(about);
     } catch {
       return c.json({ error: 'wiki_unavailable' }, 502);
