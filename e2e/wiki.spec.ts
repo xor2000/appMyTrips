@@ -114,10 +114,14 @@ test('« À propos » dans la découverte ; fiche « Informations » depuis l’
     'https://www.louvre.fr',
   );
 
+  // Introduction de l'article en « Présentation », sa section « Histoire » dans l'onglet.
+  await expect(info.getByRole('tabpanel', { name: 'Présentation' })).toContainText(
+    'le plus grand musée d’art du monde',
+  );
   await showTab(info, 'Histoire');
   await expect(info.getByRole('tabpanel', { name: 'Histoire' })).toContainText('Ieoh Ming Pei');
   await expect(info.getByRole('tabpanel', { name: 'Histoire' })).toContainText(
-    'le plus grand musée d’art du monde',
+    'Le palais du Louvre devient un musée en 1793.',
   );
 
   await showTab(info, 'Photos');

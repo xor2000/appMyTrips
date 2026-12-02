@@ -54,8 +54,22 @@ const NEARBY = {
   },
 };
 
-/** Wikidata, Wikipédia (résumé et geosearch) aux adresses réelles par défaut. */
-function wikimedia(overrides: Partial<Record<'entity' | 'labels' | 'geo', unknown>> = {}) {
+const EXTRACT = {
+  query: {
+    pages: {
+      '7': {
+        title: 'Basilique de Fourvière',
+        extract:
+          'Introduction.\n\n== Histoire ==\nConstruite de 1872 à 1896.\n\n== Architecture ==\nNéo-byzantine.',
+      },
+    },
+  },
+};
+
+/** Wikidata, Wikipédia (résumé, texte et geosearch) aux adresses réelles par défaut. */
+function wikimedia(
+  overrides: Partial<Record<'entity' | 'labels' | 'geo' | 'extract', unknown>> = {},
+) {
   return fakeFetch((url) => {
     if (url.hostname === 'www.wikidata.org') {
       return json(
@@ -65,7 +79,12 @@ function wikimedia(overrides: Partial<Record<'entity' | 'labels' | 'geo', unknow
       );
     }
     if (url.pathname.startsWith('/api/rest_v1/page/summary/')) return json(SUMMARY);
-    if (url.pathname === '/w/api.php') return json(overrides.geo ?? NEARBY);
+    if (url.pathname === '/w/api.php') {
+      if (url.searchParams.get('prop') === 'extracts') {
+        return overrides.extract === 'error' ? json({}, 503) : json(overrides.extract ?? EXTRACT);
+      }
+      return json(overrides.geo ?? NEARBY);
+    }
     return json({}, 404);
   });
 }
@@ -107,6 +126,7 @@ describe('GET /api/wiki/about', () => {
       photos: [],
       practical: null,
       guide: null,
+      history: 'Construite de 1872 à 1896.',
     });
     // Ni image ni catégorie Commons, ni référence OSM : aucun appel à Commons ni à Overpass.
     expect(fetcher.mock.calls.some(([u]) => /commons|overpass/.test(u))).toBe(false);
@@ -117,6 +137,31 @@ describe('GET /api/wiki/about', () => {
     expect(geo?.searchParams.get('gsradius')).toBe('1000');
     // Une seule recherche d'articles proches, après l'entité (centre connu).
     expect(fetcher.mock.calls.filter(([u]) => u.includes('list=geosearch'))).toHaveLength(1);
+  });
+
+  it('section « Histoire » : texte brut de l’article, dans sa langue', async () => {
+    const fetcher = wikimedia();
+    await wikiCaller(fetcher)(ALICE, 'GET', '/api/wiki/about?ref=Q123');
+    const extract = fetcher.mock.calls
+      .map(([u]) => new URL(u))
+      .find((u) => u.searchParams.get('prop') === 'extracts');
+    expect(extract?.hostname).toBe('fr.wikipedia.org');
+    expect(extract?.searchParams.get('titles')).toBe('Basilique de Fourvière');
+    expect(extract?.searchParams.get('explaintext')).toBe('1');
+    expect(extract?.searchParams.get('exsectionformat')).toBe('wiki');
+  });
+
+  it('texte de l’article indisponible : fiche sans histoire, le reste est renvoyé', async () => {
+    const res = await wikiCaller(wikimedia({ extract: 'error' }))(
+      ALICE,
+      'GET',
+      '/api/wiki/about?ref=Q123',
+    );
+    expect(res.status).toBe(200);
+    expect(res.body.history).toBeNull();
+    expect(res.body.summary.title).toBe('Basilique de Fourvière');
+    // Échec passager : pas de mise en cache, sinon la section manquerait un jour entier.
+    expect(res.headers.get('cache-control')).toBe('no-store');
   });
 
   it('référence « langue:titre » : entité cherchée par son article', async () => {

@@ -111,6 +111,9 @@
   // --- Présentation ---
   const website = $derived(place.website ?? known?.website ?? null);
   const description = $derived(known?.description ? capitalize(known.description) : null);
+  /** Section « Histoire » de l'article ; l'introduction passe alors dans « Présentation ». */
+  const history = $derived(known?.history ?? null);
+  const intro = $derived(history && known?.summary ? known.summary.extract : null);
   const highlights = $derived([
     ...(known?.facts?.heritage ?? []).map((label) => ({ label, heritage: true })),
     ...(known?.facts?.styles ?? []).map((label) => ({ label, heritage: false })),
@@ -143,7 +146,8 @@
     return rows;
   });
   const hasHistory = $derived(
-    !!known && (!!known.summary || milestones.length > 0 || known.nearby.length > 0),
+    !!known &&
+      (!!known.summary || !!known.history || milestones.length > 0 || known.nearby.length > 0),
   );
 
   // --- Photos ---
@@ -274,7 +278,9 @@
 
   // --- Rubriques et mise en page ---
   type Tab = 'pres' | 'hist' | 'photos' | 'prat' | 'meteo';
-  const hasPresentation = $derived(!!description || !!place.notes || highlights.length > 0);
+  const hasPresentation = $derived(
+    !!description || !!intro || !!place.notes || highlights.length > 0,
+  );
   /**
    * Rubriques remplies, dans l'ordre des onglets. `side` : faits courts (colonne étroite de la
    * page sans onglets) ; `main` : textes, liens et photos.
@@ -299,7 +305,7 @@
   const LONG_SUMMARY = 280;
   const tabbed = $derived(
     sections.length >= 3 &&
-      ((known?.summary?.extract.length ?? 0) > LONG_SUMMARY ||
+      (Math.max(history?.length ?? 0, known?.summary?.extract.length ?? 0) > LONG_SUMMARY ||
         photos.length > 1 ||
         weekLines !== null),
   );
@@ -316,7 +322,7 @@
 
   const sources = $derived(
     [
-      known?.summary || (known?.nearby.length ?? 0) > 0 ? 'Wikipédia' : null,
+      known?.summary || known?.history || (known?.nearby.length ?? 0) > 0 ? 'Wikipédia' : null,
       known?.facts || known?.description ? 'Wikidata' : null,
       (known?.photos.length ?? 0) > 0 ? 'Wikimedia Commons' : null,
       practical ? 'OpenStreetMap' : null,
@@ -491,6 +497,7 @@
     <section class="sec">
       <h3>Présentation</h3>
       {#if description}<p class="lead">{description}</p>{/if}
+      {#if intro}<p class="lead">{intro}</p>{/if}
       {#if place.notes}
         <p class="label">Vos notes</p>
         <p class="notes">{place.notes}</p>
@@ -506,7 +513,7 @@
       {/if}
     </section>
   {:else if id === 'hist' && known}
-    {#if inTab && known.summary && (milestones.length > 0 || known.nearby.length > 0)}
+    {#if inTab && (known.summary || history) && (milestones.length > 0 || known.nearby.length > 0)}
       <!-- Colonne étroite : repères puis « À voir autour » ; large : le texte. -->
       <div class="cols">
         <div class="flow" data-col="side">{@render milestonesBlock()}{@render nearbyBlock()}</div>
@@ -690,13 +697,15 @@
 {/snippet}
 
 {#snippet summaryBlock()}
-  {#if known?.summary}
+  {#if history || known?.summary}
     <section class="sec">
       <h3>Histoire</h3>
-      <p class="lead">{known.summary.extract}</p>
-      <a href={known.summary.url} target="_blank" rel="noopener noreferrer"
-        >Lire l’article sur Wikipédia <ExternalLink size={13} aria-hidden="true" /></a
-      >
+      <p class="lead history">{history ?? known?.summary?.extract}</p>
+      {#if known?.summary}
+        <a href={known.summary.url} target="_blank" rel="noopener noreferrer"
+          >Lire l’article sur Wikipédia <ExternalLink size={13} aria-hidden="true" /></a
+        >
+      {/if}
       <p class="credit">Wikipédia · CC BY-SA</p>
     </section>
   {/if}
@@ -878,6 +887,11 @@
     font: 800 11px var(--font-display);
     letter-spacing: 0.05em;
     text-transform: uppercase;
+  }
+
+  /* Section « Histoire » de l'article : paragraphes gardés. */
+  .history {
+    white-space: pre-line;
   }
 
   .notes {

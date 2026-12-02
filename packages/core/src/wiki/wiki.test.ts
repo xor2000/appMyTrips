@@ -3,6 +3,7 @@ import {
   findArticleByName,
   findEntityByNames,
   osmWikidataId,
+  parseHistorySection,
   parseGeosearch,
   parseWikidataEntity,
   parseWikidataLabels,
@@ -292,6 +293,80 @@ describe('osmWikidataId', () => {
     expect(osmWikidataId({ wikidata: 'Q1;Q2' })).toBeNull();
     expect(osmWikidataId({ name: 'Plaza Nueva' })).toBeNull();
     expect(osmWikidataId(null)).toBeNull();
+  });
+});
+
+describe('parseHistorySection', () => {
+  const body = (extract: unknown) => ({ query: { pages: { '42': { title: 'T', extract } } } });
+  const ARTICLE = [
+    'Introduction.',
+    '',
+    '== Histoire ==',
+    'Elle est conçue pour l’Exposition de 1929. La construction commence en 1914.',
+    '',
+    '=== Restauration ===',
+    'Restaurée en 2010.',
+    '',
+    '== Situation ==',
+    'Au sud du centre.',
+  ].join('\n');
+
+  it('section « Histoire » en texte brut, sous-titres retirés, jusqu’à la section suivante', () => {
+    expect(parseHistorySection(body(ARTICLE))).toBe(
+      'Elle est conçue pour l’Exposition de 1929. La construction commence en 1914.\n\nRestaurée en 2010.',
+    );
+  });
+
+  it('« Historique » ou « History » aussi ; casse et espaces indifférents', () => {
+    expect(parseHistorySection(body('== historique ==\nFondée en 1200.'))).toBe('Fondée en 1200.');
+    expect(parseHistorySection(body('==History==\nBuilt in 1900.'))).toBe('Built in 1900.');
+  });
+
+  it('texte long : coupé à la fin d’une phrase, avant 1 500 caractères, avec « … »', () => {
+    const sentence = 'Une phrase de quarante caractères pile. ';
+    const text = parseHistorySection(body(`== Histoire ==\n${sentence.repeat(60)}`));
+    expect(text!.length).toBeLessThanOrEqual(1500);
+    expect(text!.endsWith('pile. …')).toBe(true);
+  });
+
+  it('titres composés (« Histoire du château », « History and architecture »), pas « Histoire naturelle »', () => {
+    expect(parseHistorySection(body('== Histoire du château ==\nBâti en 1661.'))).toBe(
+      'Bâti en 1661.',
+    );
+    expect(parseHistorySection(body('== History and architecture ==\nBuilt in 1900.'))).toBe(
+      'Built in 1900.',
+    );
+    expect(parseHistorySection(body('== Histoire naturelle ==\nFaune et flore.'))).toBeNull();
+  });
+
+  it('section de niveau 3 : jusqu’au titre suivant de même niveau ou supérieur', () => {
+    const text = [
+      '== Description ==',
+      'Vue générale.',
+      '=== Histoire ===',
+      'Fondé en 1200.',
+      '==== Détails ====',
+      'Agrandi en 1300.',
+      '=== Architecture ===',
+      'Gothique.',
+    ].join('\n');
+    expect(parseHistorySection(body(text))).toBe('Fondé en 1200.\nAgrandi en 1300.');
+  });
+
+  it('coupure : jamais après une abréviation ; sans fin de phrase, au dernier espace', () => {
+    const long = `== Histoire ==\n${'Construit sous Louis XIV et achevé plus tard. '.repeat(30)}Fondé en 52 av. J.-C. ${'mot '.repeat(400)}`;
+    const text = parseHistorySection(body(long))!;
+    expect(text.endsWith('plus tard. …')).toBe(true);
+    const noPeriod = parseHistorySection(body(`== Histoire ==\n${'mot '.repeat(500)}`))!;
+    expect(noPeriod.length).toBeLessThanOrEqual(1500);
+    expect(noPeriod.endsWith('mot …')).toBe(true);
+  });
+
+  it('pas de section, section vide ou réponse inattendue : null', () => {
+    expect(parseHistorySection(body('Intro.\n== Situation ==\nAu sud.'))).toBeNull();
+    expect(parseHistorySection(body('== Histoire ==\n\n== Situation ==\nAu sud.'))).toBeNull();
+    expect(parseHistorySection(body(42))).toBeNull();
+    expect(parseHistorySection(null)).toBeNull();
   });
 });
 

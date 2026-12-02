@@ -31,6 +31,7 @@ const ABOUT: About = {
   photos: [],
   practical: null,
   guide: null,
+  history: null,
 };
 
 describe('PlaceAbout', () => {

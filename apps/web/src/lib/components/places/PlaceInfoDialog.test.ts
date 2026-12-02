@@ -65,6 +65,7 @@ const ABOUT: PlaceAbout = {
     reservation: null,
   },
   guide: { title: 'Lyon', url: 'https://fr.wikivoyage.org/wiki/Lyon' },
+  history: 'Construite de 1872 à 1896 après un vœu de 1870.',
 };
 
 const EMPTY_ABOUT: PlaceAbout = {
@@ -77,6 +78,7 @@ const EMPTY_ABOUT: PlaceAbout = {
   photos: [],
   practical: null,
   guide: null,
+  history: null,
 };
 
 const FORECAST: PlaceForecast = {
@@ -171,6 +173,7 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
   it('Présentation sans contenu : pas d’onglet, le premier onglet rempli est affiché', async () => {
     open(subject({ notes: '' }), {
       ...ABOUT,
+      history: null,
       description: null,
       facts: { ...ABOUT.facts!, heritage: [], styles: [] },
     });
@@ -230,14 +233,18 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     expect(document.activeElement?.isConnected).toBe(true);
   });
 
-  it('Histoire : repères Wikidata, résumé Wikipédia avec son lien, articles proches', async () => {
+  it('Histoire : repères Wikidata, section « Histoire » de l’article avec son lien, articles proches', async () => {
     open();
     await screen.findByText('Basilique à Lyon');
+    // L'introduction de l'article passe dans « Présentation ».
+    const pres = screen.getByRole('tabpanel', { name: 'Présentation' });
+    expect(within(pres).getByText('La basilique domine Lyon depuis la colline.')).toBeTruthy();
     await showTab('Histoire');
     const panel = screen.getByRole('tabpanel', { name: 'Histoire' });
     expect(within(panel).getByText('1872')).toBeTruthy();
     expect(within(panel).getByText('Pierre Bossan')).toBeTruthy();
-    expect(within(panel).getByText('La basilique domine Lyon depuis la colline.')).toBeTruthy();
+    expect(within(panel).getByText('Construite de 1872 à 1896 après un vœu de 1870.')).toBeTruthy();
+    expect(within(panel).queryByText('La basilique domine Lyon depuis la colline.')).toBeNull();
     expect(
       within(panel)
         .getByRole('link', { name: /Lire l’article sur Wikipédia/ })
@@ -249,6 +256,26 @@ describe('PlaceInfoDialog (fiche « Informations »)', () => {
     const side = within(panel).getByText('Pierre Bossan').closest('[data-col]');
     expect(side?.getAttribute('data-col')).toBe('side');
     expect(side?.contains(within(panel).getByText('Tour métallique'))).toBe(true);
+  });
+
+  it('section « Histoire » sans résumé de l’article : affichée quand même, sans lien', async () => {
+    open(subject(), { ...ABOUT, summary: null, facts: null, nearby: [] });
+    await screen.findByText('Basilique à Lyon');
+    await showTab('Histoire');
+    const panel = screen.getByRole('tabpanel', { name: 'Histoire' });
+    expect(within(panel).getByText('Construite de 1872 à 1896 après un vœu de 1870.')).toBeTruthy();
+    expect(within(panel).queryByRole('link', { name: /Lire l’article/ })).toBeNull();
+  });
+
+  it('article sans section « Histoire » : son introduction reste dans « Histoire »', async () => {
+    open(subject(), { ...ABOUT, history: null });
+    await screen.findByText('Basilique à Lyon');
+    await showTab('Histoire');
+    const panel = screen.getByRole('tabpanel', { name: 'Histoire' });
+    expect(within(panel).getByText('La basilique domine Lyon depuis la colline.')).toBeTruthy();
+    await showTab('Présentation');
+    const pres = screen.getByRole('tabpanel', { name: 'Présentation' });
+    expect(within(pres).queryByText('La basilique domine Lyon depuis la colline.')).toBeNull();
   });
 
   it('Photos : votre photo d’abord, images Commons créditées, agrandies au clic', async () => {
