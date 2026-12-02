@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   findArticleByName,
+  findEntityByNames,
+  osmWikidataId,
   parseGeosearch,
   parseWikidataEntity,
   parseWikidataLabels,
@@ -209,6 +211,87 @@ describe('findArticleByName', () => {
   it('aucun article ressemblant : null (jamais le plus proche par défaut)', () => {
     expect(findArticleByName(results, 'Boulangerie Paul')).toBeNull();
     expect(findArticleByName(results, 'de')).toBeNull();
+  });
+});
+
+describe('parseWikidataEntity : entité inexistante', () => {
+  it('entité supprimée (`missing`) : null', () => {
+    expect(parseWikidataEntity({ entities: { Q999: { id: 'Q999', missing: '' } } })).toBeNull();
+  });
+});
+
+describe('findEntityByNames', () => {
+  // Réponse de wbgetentities pour les articles proches (sites=frwiki, titles=…).
+  const body = {
+    entities: {
+      Q2: {
+        id: 'Q2',
+        sitelinks: { frwiki: { title: 'Hôtel de ville de Séville' } },
+        labels: { es: { language: 'es', value: 'Casa Consistorial de Sevilla' } },
+        aliases: { en: [{ language: 'en', value: 'Seville City Hall' }] },
+      },
+      Q1: {
+        id: 'Q1',
+        sitelinks: { frwiki: { title: 'Place Neuve (Séville)' } },
+        labels: {
+          fr: { language: 'fr', value: 'Place Neuve' },
+          es: { language: 'es', value: 'Plaza Nueva' },
+        },
+      },
+      '-1': { missing: '' },
+    },
+  };
+  const titles = ['Place Neuve (Séville)', 'Hôtel de ville de Séville'];
+
+  it('nom local retrouvé dans les libellés d’une autre langue', () => {
+    expect(findEntityByNames(body, titles, 'Plaza Nueva')).toEqual({
+      id: 'Q1',
+      title: 'Place Neuve (Séville)',
+    });
+  });
+
+  it('alias pris en compte', () => {
+    expect(findEntityByNames(body, titles, 'Seville city hall')).toEqual({
+      id: 'Q2',
+      title: 'Hôtel de ville de Séville',
+    });
+  });
+
+  it('même règle que par le titre : un seul mot en commun ne suffit pas', () => {
+    expect(findEntityByNames(body, titles, 'Plaza')).toBeNull();
+    expect(findEntityByNames(body, titles, 'Boulangerie Paul')).toBeNull();
+  });
+
+  it('libellé inclus dans un nom plus long (hôtel, restaurant du même nom) : pas de rapprochement', () => {
+    expect(findEntityByNames(body, titles, 'Hotel Plaza Nueva')).toBeNull();
+    expect(findEntityByNames(body, titles, 'Restaurante Plaza Nueva')).toBeNull();
+    // Le libellé peut être plus long que le nom du lieu.
+    expect(findEntityByNames(body, titles, 'Casa Consistorial')).toEqual({
+      id: 'Q2',
+      title: 'Hôtel de ville de Séville',
+    });
+  });
+
+  it('ordre des articles (le plus proche d’abord) ; réponse inattendue : null', () => {
+    const twin = {
+      entities: {
+        Q3: { sitelinks: { frwiki: { title: 'B' } }, labels: { es: { value: 'Plaza Nueva' } } },
+        Q4: { sitelinks: { frwiki: { title: 'A' } }, labels: { es: { value: 'Plaza Nueva' } } },
+      },
+    };
+    expect(findEntityByNames(twin, ['A', 'B'], 'Plaza Nueva')).toEqual({ id: 'Q4', title: 'A' });
+    expect(findEntityByNames(null, titles, 'Plaza Nueva')).toBeNull();
+    expect(findEntityByNames({ entities: [] }, titles, 'Plaza Nueva')).toBeNull();
+  });
+});
+
+describe('osmWikidataId', () => {
+  it('entité du tag `wikidata` d’OpenStreetMap, seulement au format Q + chiffres', () => {
+    expect(osmWikidataId({ wikidata: 'Q1234' })).toBe('Q1234');
+    expect(osmWikidataId({ wikidata: ' Q1234 ' })).toBe('Q1234');
+    expect(osmWikidataId({ wikidata: 'Q1;Q2' })).toBeNull();
+    expect(osmWikidataId({ name: 'Plaza Nueva' })).toBeNull();
+    expect(osmWikidataId(null)).toBeNull();
   });
 });
 

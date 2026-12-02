@@ -160,7 +160,8 @@ function firstCoords(claims: unknown): WikidataEntity['coords'] {
 export function parseWikidataEntity(body: unknown): WikidataEntity | null {
   if (!isRecord(body) || !isRecord(body.entities)) return null;
   const [key, raw] = Object.entries(body.entities)[0] ?? [];
-  if (!isRecord(raw)) return null;
+  // Entité supprimée ou inconnue (ex. tag `wikidata` OSM périmé).
+  if (!isRecord(raw) || 'missing' in raw) return null;
   // L'identifiant est aussi la clé de l'entité (seule source dans certaines réponses).
   const id = raw.id ?? key;
   if (typeof id !== 'string' || !/^Q\d+$/.test(id)) return null;
@@ -266,13 +267,74 @@ function words(name: string): string[] {
 export function findArticleByName(articles: NearbyArticle[], name: string): string | null {
   const target = words(name);
   if (target.length === 0) return null;
-  for (const article of articles) {
-    const candidate = words(article.title);
-    if (candidate.length === 0) continue;
-    const [short, long] =
-      candidate.length <= target.length ? [candidate, target] : [target, candidate];
-    const same = short.length === 1 ? long.length === 1 && short[0] === long[0] : true;
-    if (same && short.every((w) => long.includes(w))) return article.title;
+  return articles.find((a) => sameName(target, words(a.title)))?.title ?? null;
+}
+
+/** Règle de `findArticleByName` sur deux noms déjà découpés en mots significatifs. */
+function sameName(target: string[], candidate: string[]): boolean {
+  if (target.length === 0 || candidate.length === 0) return false;
+  const [short, long] =
+    candidate.length <= target.length ? [candidate, target] : [target, candidate];
+  const same = short.length === 1 ? long.length === 1 && short[0] === long[0] : true;
+  return same && short.every((w) => long.includes(w));
+}
+
+/** Libellés et alias d'une entité, dans toutes les langues, sans doublon. */
+function entityNames(raw: Record<string, unknown>): Set<string> {
+  const names = new Set<string>();
+  const add = (v: unknown) => {
+    if (isRecord(v) && typeof v.value === 'string') names.add(v.value);
+  };
+  if (isRecord(raw.labels)) Object.values(raw.labels).forEach(add);
+  if (isRecord(raw.aliases)) {
+    for (const list of Object.values(raw.aliases)) if (Array.isArray(list)) list.forEach(add);
+  }
+  return names;
+}
+
+/**
+ * Règle plus stricte pour les libellés (toutes langues, alias) : tous les mots du nom du lieu se
+ * retrouvent dans le libellé. Un libellé inclus dans un nom plus long ne suffit pas : « Hotel
+ * Plaza Nueva » n'est pas la place « Plaza Nueva ».
+ */
+function nameInLabel(target: string[], label: string[]): boolean {
+  if (target.length === 1) return label.length === 1 && label[0] === target[0];
+  return target.length > 0 && target.every((w) => label.includes(w));
+}
+
+/**
+ * Entité dont un libellé ou un alias, dans n'importe quelle langue, contient tous les mots du nom
+ * du lieu (`nameInLabel`). `body` : réponse de `wbgetentities` (`sites=frwiki`,
+ * `props=labels|aliases|sitelinks`) pour les articles `titles`, examinés dans leur ordre (le plus
+ * proche d'abord). Retrouve « Plaza Nueva » derrière l'article « Place Neuve (Séville) ».
+ */
+export function findEntityByNames(
+  body: unknown,
+  titles: string[],
+  name: string,
+): { id: string; title: string } | null {
+  const target = words(name);
+  if (target.length === 0 || !isRecord(body) || !isRecord(body.entities)) return null;
+  const byTitle = new Map<string, { id: string; raw: Record<string, unknown> }>();
+  for (const [id, raw] of Object.entries(body.entities)) {
+    if (!/^Q\d+$/.test(id) || !isRecord(raw) || !isRecord(raw.sitelinks)) continue;
+    const link = raw.sitelinks.frwiki;
+    if (isRecord(link) && typeof link.title === 'string') byTitle.set(link.title, { id, raw });
+  }
+  // Libellés découpés à la demande, du plus proche au plus loin : arrêt à la première
+  // correspondance (réponse parfois volumineuse, 10 ms de CPU par requête du Worker).
+  for (const title of titles) {
+    const entity = byTitle.get(title);
+    if (!entity) continue;
+    for (const n of entityNames(entity.raw)) {
+      if (nameInLabel(target, words(n))) return { id: entity.id, title };
+    }
   }
   return null;
+}
+
+/** Entité Wikidata du tag `wikidata` d'un élément OpenStreetMap ; null si absent ou invalide. */
+export function osmWikidataId(tags: Record<string, string> | null): string | null {
+  const id = tags?.wikidata?.trim();
+  return id && /^Q\d{1,12}$/.test(id) ? id : null;
 }

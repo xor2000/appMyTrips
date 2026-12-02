@@ -834,6 +834,17 @@
     info = { subject, center: mapVisible ? center : null };
   }
 
+  /**
+   * « Centrer sur la carte » de la fiche : cible lue avant de fermer. Un `{@const}` du bloc
+   * `{#if info}` est un dérivé : lu après `info = null`, il serait recalculé sur `null` (page
+   * d'erreur 500).
+   */
+  function centerOnInfo() {
+    const target = info?.center;
+    info = null;
+    if (target) focusMap(target);
+  }
+
   /** Lieu d'Explorer en lieu à ajouter (fenêtre « Nouveau lieu »). */
   const poiPlace = (poi: Poi): Place => ({
     name: poi.name,
@@ -2119,17 +2130,11 @@
   {/if}
 
   {#if info}
-    {@const center = info.center}
     <PlaceInfoDialog
       subject={info.subject}
       loadAbout={online ? placeAbout : undefined}
       loadForecast={online ? loadPlaceForecast : undefined}
-      onCenter={center
-        ? () => {
-            info = null;
-            focusMap(center);
-          }
-        : undefined}
+      onCenter={info.center ? centerOnInfo : undefined}
       onClose={() => (info = null)}
     />
   {/if}

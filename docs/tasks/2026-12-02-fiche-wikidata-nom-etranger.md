@@ -1,0 +1,87 @@
+# Fiche « Informations » : lieu nommé dans une autre langue, et page 500 de « Centrer sur la carte »
+
+- Date : 2026-12-02
+- Type : correction
+- Issue : aucune (demande directe)
+
+## Demande
+
+- Le lieu « Plaza Nueva » (Séville) ne trouvait rien en ligne alors que Wikipédia a l'article
+  « Place Neuve (Séville) ». Corriger de deux façons : (1) comparer le nom du lieu aux libellés
+  Wikidata de toutes les langues ; (2) prendre l'entité du tag `wikidata` d'OpenStreetMap quand le
+  lieu a une référence OSM.
+- Corriger la page d'erreur 500 affichée au clic sur « Centrer sur la carte » dans la fiche.
+
+## Ce qui a été fait
+
+- `packages/core/src/wiki/wiki.ts` : `findEntityByNames` (libellés et alias, toutes langues, des
+  entités des articles proches, examinés du plus proche au plus loin, même règle de nom que
+  `findArticleByName`, extraite dans `sameName`) ; `osmWikidataId` (tag `wikidata` au format
+  `Q` + chiffres).
+- `apps/api/src/wiki/client.ts` : `namesOf(titles)` (`wbgetentities`, `sites=frwiki`,
+  `props=labels|aliases|sitelinks`, sans filtre de langue, 50 titres au plus).
+- `apps/api/src/routes/wiki.ts` (`GET /api/wiki/about` sans `ref`) : tags OSM et articles proches
+  lus en parallèle ; entité du tag `wikidata` d'abord ; sinon titre français ; sinon libellés
+  Wikidata des articles à moins de 300 m. L'échec de la recherche des libellés est toléré.
+- `apps/web/src/routes/trips/[id]/+page.svelte` : `centerOnInfo()` lit la cible avant de fermer la
+  fiche.
+- `e2e/mock-services.mjs` : libellés et alias du Louvre (« Museo del Louvre »).
+- `docs/specification.md` (recherche de l'article), `CLAUDE.md` (piège `{@const}`).
+
+## Décisions et pourquoi
+
+- **Même règle de nom pour les libellés** que pour les titres : jamais « le plus proche par
+  défaut », un seul mot commun ne suffit pas. Seule la source des noms s'élargit.
+- **Libellés seulement si aucun titre ne correspond** : un appel Wikidata de plus, uniquement dans
+  ce cas.
+- **Tag OSM avant le nom** : c'est l'entité exacte de l'élément cartographié, sans ambiguïté.
+- **Articles proches lancés en parallèle d'Overpass** : la lecture des tags (jusqu'à 6 s avec deux
+  instances) ne s'ajoute pas à la recherche Wikipédia. Avec une entité OSM, les articles proches
+  restent ceux autour du point du lieu.
+
+## Bugs et pièges rencontrés
+
+- Page 500 : dans `{#if info}`, `{@const center = info.center}` est un dérivé en Svelte 5. Le
+  gestionnaire faisait `info = null` puis lisait `center`, recalculé sur `null` :
+  `TypeError: Cannot read properties of null (reading 'center')`. Aucun autre `{@const}` relu
+  après un changement d'état trouvé dans le front. Piège ajouté à `CLAUDE.md`.
+- E2E : les tuiles interceptées produisent « Failed to load resource » dans la console ; le test
+  de non-régression ignore ce message.
+- Suite Vitest du front sous charge : 4 délais de 5 s dépassés ; fichiers verts relancés seuls.
+
+## Tests et vérifications
+
+- Core (`wiki.test.ts`) : nom local dans les libellés espagnols, alias, règle d'un seul mot, ordre
+  par distance, réponse inattendue, tag OSM valide ou non. Vus en échec avant le code.
+- API (`test/wiki.test.ts`) : libellés des articles à moins de 300 m (titres, `props`, pas de
+  filtre de langue), entité du tag OSM sans recherche par le nom, tag absent, libellés
+  indisponibles (articles proches renvoyés). Vus en échec avant le code (le dernier en retirant la
+  tolérance d'erreur).
+- E2E (`wiki.spec.ts`) : « Centrer sur la carte » ferme la fiche sans erreur (vu en échec : page 500) ; lieu renommé « Museo del Louvre » retrouvé par ses libellés (vu en échec avec l'ancienne
+  route).
+- Suites : voir « Revue ».
+
+## Revue
+
+Revue indépendante (0 bloquant, 4 importants, 4 mineurs), tous corrigés :
+
+- Overpass attendu avant toute la chaîne Wikimedia (latence) : la recherche par le nom
+  (`findByName`) et l'entité du tag OSM sont menées en parallèle ; l'entité OSM l'emporte quand
+  elle existe.
+- Tag `wikidata` OSM périmé : `wbgetentities` renvoie une entité `missing`, que
+  `parseWikidataEntity` acceptait (fiche vide, nom jamais essayé) → null, et repli sur le nom
+  (tests core et API).
+- Faux positifs par libellé local (« Hotel Plaza Nueva » recevait la fiche de la place) : pour
+  les libellés et alias, tous les mots du nom du lieu doivent être dans le libellé
+  (`nameInLabel`), dans un seul sens (tests).
+- CPU du Worker : libellés découpés à la demande, du plus proche au plus loin, arrêt à la première
+  correspondance, sans doublon (`Set`).
+- Mock d'API qui ne distinguait pas `namesOf` de l'entité par titre ; tests ajoutés pour un tag
+  invalide, multiple ou périmé ; attente fixe de l'e2e remplacée par un état observable.
+
+Les tests de ces corrections ont été vus en échec avant elles (sauf l'adaptation du mock et de
+l'e2e).
+
+## Reste à faire
+
+- Contrôle contre les vrais services Wikidata et Overpass (Plaza Nueva, Séville).
