@@ -48,6 +48,53 @@ describe('DayTabs', () => {
     expect(onSelect).toHaveBeenLastCalledWith(null);
   });
 
+  it('clavier : un seul arrêt de tabulation, sur l’onglet sélectionné', () => {
+    render(DayTabs, { props: { days, selected: 'd2', onSelect: vi.fn() } });
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('tabindex'))).toEqual([
+      '-1',
+      '-1',
+      '0',
+      '-1',
+    ]);
+  });
+
+  it('clavier : flèches, Début et Fin déplacent le focus sans changer de jour', async () => {
+    const onSelect = vi.fn();
+    render(DayTabs, { props: { days, selected: 'd1', onSelect } });
+    const tabs = screen.getAllByRole('tab');
+    tabs[1]!.focus();
+    await fireEvent.keyDown(tabs[1]!, { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tabs[2]);
+    await fireEvent.keyDown(tabs[2]!, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(tabs[1]!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(tabs[0]);
+    // Avant le premier : le dernier (et inversement).
+    await fireEvent.keyDown(tabs[0]!, { key: 'ArrowLeft' });
+    expect(document.activeElement).toBe(tabs[3]);
+    await fireEvent.keyDown(tabs[3]!, { key: 'Home' });
+    expect(document.activeElement).toBe(tabs[0]);
+    await fireEvent.keyDown(tabs[0]!, { key: 'End' });
+    expect(document.activeElement).toBe(tabs[3]);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('le jour sélectionné est amené dans la partie visible des jours', async () => {
+    // jsdom n'a pas scrollIntoView : simulé le temps du test.
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      const { rerender } = render(DayTabs, {
+        props: { days, selected: 'd1', onSelect: vi.fn() },
+      });
+      scrollIntoView.mockClear();
+      await rerender({ days, selected: 'd3', onSelect: vi.fn() });
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+      expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('tab', { name: /J3/ }));
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   it('la période du voyage s’affiche sous « Tout le voyage »', () => {
     render(DayTabs, {
       props: { days, selected: null, onSelect: vi.fn(), period: '10 – 12 juillet 2026' },

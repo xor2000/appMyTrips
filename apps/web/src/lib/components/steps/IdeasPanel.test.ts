@@ -52,6 +52,21 @@ describe('IdeasPanel', () => {
     expect(screen.getByText(/aucune idée/i)).toBeTruthy();
   });
 
+  it('état vide en édition : consigne au vouvoiement, comme le reste de l’interface', () => {
+    setup({ ideas: [] });
+    expect(
+      screen.getByText(
+        'Aucune idée pour l’instant. Notez ici les lieux à voir, puis glissez-les dans un jour.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('état vide en lecture seule : rien à faire, donc pas de consigne', () => {
+    setup({ ideas: [], canEdit: false });
+    expect(screen.getByText('Aucune idée pour l’instant.')).toBeTruthy();
+    expect(screen.queryByText(/glissez/i)).toBeNull();
+  });
+
   it('dossiers d’idées : le dossier et ses idées, rangées dedans', () => {
     setup({ ideas: withFolder() });
     const folder = screen.getByTestId('group-card');

@@ -21,6 +21,9 @@
   --ok-soft: #e2f6ec;
   --warn: #c77700;
   --warn-soft: #fff3d6;
+  /* Ambre foncé pour le texte sur --warn-soft (4,9:1) et les boutons à texte blanc (5,4:1) :
+     --warn seul n'atteint pas 4,5:1 en petit corps. */
+  --warn-strong: #925f0d;
   --on-warn: #ffffff;
   --bad: #d23c5a;
   --bad-soft: #fde7ec;

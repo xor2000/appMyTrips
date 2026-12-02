@@ -67,7 +67,7 @@
     <p>Aucune étape pour ce jour.</p>
     {#if canEdit}
       <p class="muted">
-        Ajoute un lieu avec le bouton « Ajouter un lieu » de la carte, ou glisse ici une idée, une
+        Ajoutez un lieu avec le bouton « Ajouter un lieu » de la carte, ou glissez ici une idée, une
         étape d’un autre jour ou un fichier GPX.
       </p>
       <DropZone

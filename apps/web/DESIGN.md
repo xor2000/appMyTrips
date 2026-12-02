@@ -15,6 +15,7 @@ colors:
   ok-voile: '#e2f6ec'
   alerte: '#c77700'
   alerte-voile: '#fff3d6'
+  alerte-forte: '#925f0d'
   danger: '#d23c5a'
   danger-voile: '#fde7ec'
   type-hebergement: '#7b61d1'
@@ -214,6 +215,8 @@ Palette neutre gris-vert, une sarcelle d'interface, et des teintes de repérage 
 - **Filet** (`filet`) : bordures de cartes, de champs, séparateurs.
 - **États** : `ok` / `ok-voile` (temps libre, ouvert), `alerte` / `alerte-voile` (horaire dépassé,
   trajet forcé), `danger` / `danger-voile` (conflit, fermé, suppression, erreur de saisie).
+  **Ambre fort** (`alerte-forte`, `--warn-strong`) : texte sur `alerte-voile` et fond des boutons
+  à texte blanc (bandeau d'alerte du jour) ; l'ambre vif seul n'atteint pas 4,5:1 en petit corps.
 
 ### Named Rules
 

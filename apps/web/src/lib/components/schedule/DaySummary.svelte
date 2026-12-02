@@ -71,7 +71,7 @@
 
 {#if problems.length > 0}
   <div class="banner" role="status">
-    <TriangleAlert size={16} />
+    <TriangleAlert size={16} aria-hidden="true" />
     <span class="text">{problems.join(' · ')}</span>
     {#if canEdit && fixable}
       <button type="button" class="fix" onclick={onReorganize}>Réorganiser</button>
@@ -155,9 +155,15 @@
     padding: var(--space-2) var(--space-3);
     border-radius: var(--radius-md);
     background: var(--warn-soft);
-    color: var(--warn);
+    color: var(--warn-strong);
     font-size: 12.5px;
     font-weight: 600;
+  }
+
+  /* L'icône garde l'ambre vif, repère de l'alerte. */
+  .banner :global(svg) {
+    flex: none;
+    color: var(--warn);
   }
 
   .text {
@@ -169,13 +175,21 @@
     padding: var(--space-1) var(--space-3);
     border: 0;
     border-radius: var(--radius-sm);
-    background: var(--warn);
+    background: var(--warn-strong);
     color: var(--on-warn);
-    font: 600 12px var(--font-display);
+    font: 700 12px var(--font-display);
     cursor: pointer;
+    transition:
+      background-color 0.15s,
+      transform 0.05s;
   }
 
+  /* Survol plus foncé (un éclaircissement réduisait le contraste du texte blanc). */
   .fix:hover {
-    filter: brightness(1.08);
+    background: color-mix(in srgb, var(--warn-strong) 85%, var(--fg));
+  }
+
+  .fix:active {
+    transform: translateY(1px);
   }
 </style>

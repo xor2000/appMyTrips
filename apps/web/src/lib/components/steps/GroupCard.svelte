@@ -234,13 +234,18 @@
   }
 
   .times {
+    flex: none;
     font: 600 12px var(--font-mono);
     color: var(--muted);
+    white-space: nowrap;
   }
 
+  /* Le nom peut passer à la ligne ; le nombre (« 6 étapes ») reste d'un seul tenant. */
   .count {
+    flex: none;
     font-size: 12px;
     color: var(--muted);
+    white-space: nowrap;
   }
 
   .children {
