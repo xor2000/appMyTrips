@@ -8,3 +8,5 @@ playwright-report/
 pnpm-lock.yaml
 .claude/
 apps/web/static/
+# Cache local du hook Impeccable (non versionné).
+**/.impeccable/hook.cache.json

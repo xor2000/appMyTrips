@@ -1298,6 +1298,8 @@
     position: relative;
     height: 100%;
     min-height: 0;
+    /* Conteneur de taille : le menu des fonds se borne à la hauteur de la carte (`cqh`). */
+    container-type: size;
   }
 
   .map {
@@ -1367,6 +1369,9 @@
     right: 10px;
     bottom: 84px;
     z-index: 2;
+    /* Hauteur du menu ouvert : la carte moins ce décalage, le bouton (36 px), l'écart (8 px) et
+       une marge haute de 10 px. */
+    --basemap-menu-max: calc(100cqh - 84px - 36px - 8px - 10px);
   }
 
   .tool {

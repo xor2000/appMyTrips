@@ -148,6 +148,8 @@
    * transparentes), masquée par les cartes et les tuiles de trajet, centrées dessus.
    */
   .timeline {
+    /* Fond des lignes compactes : masque la ligne pointillée sous elles (voir StepCard). */
+    --row-bg: var(--surface);
     position: relative;
     isolation: isolate;
     display: flex;

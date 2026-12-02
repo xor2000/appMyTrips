@@ -21,6 +21,7 @@
   }
 
   let { value, onSelect, overlays, onOverlayChange }: Props = $props();
+  const uid = $props.id();
 
   const OPTIONS: { id: MapStyleId; label: string }[] = [
     { id: 'plan', label: 'Plan' },
@@ -107,35 +108,44 @@
       bind:this={menu}
       onkeydown={onMenuKeydown}
     >
-      {#each OPTIONS as option (option.id)}
-        <button
-          type="button"
-          role="menuitemradio"
-          aria-checked={value === option.id}
-          tabindex="-1"
-          onclick={() => choose(option.id)}
-        >
-          <span>{option.label}</span>
-          {#if value === option.id}<Check size={15} aria-hidden="true" />{/if}
-        </button>
-      {/each}
-      <!-- Calques groupés par thème : le menu reste ouvert, on peut en cocher plusieurs. -->
-      {#each OVERLAY_GROUPS as group (group.label)}
-        <div class="sep" role="separator"></div>
-        <span class="group" aria-hidden="true">{group.label}</span>
-        {#each group.ids as id (id)}
-          {@const shown = overlays.includes(id)}
+      <!-- Sections nommées (role="group") : le lecteur d'écran annonce « Fond », « Activités »… -->
+      <div class="section" role="group" aria-labelledby="{uid}-fond">
+        <span class="group" id="{uid}-fond">Fond</span>
+        {#each OPTIONS as option (option.id)}
           <button
             type="button"
-            role="menuitemcheckbox"
-            aria-checked={shown}
+            role="menuitemradio"
+            aria-checked={value === option.id}
             tabindex="-1"
-            onclick={() => onOverlayChange(id, !shown)}
+            onclick={() => choose(option.id)}
           >
-            <span>{OVERLAY_LABELS[id]}</span>
-            {#if shown}<Check size={15} aria-hidden="true" />{/if}
+            <span>{option.label}</span>
+            {#if value === option.id}<Check size={15} aria-hidden="true" />{/if}
           </button>
         {/each}
+      </div>
+      <!-- Calques groupés par thème : le menu reste ouvert, on peut en cocher plusieurs. Une
+           case visible, même vide, distingue ce choix multiple du choix unique du fond. -->
+      {#each OVERLAY_GROUPS as group, g (group.label)}
+        <div class="sep" role="separator"></div>
+        <div class="section" role="group" aria-labelledby="{uid}-g{g}">
+          <span class="group" id="{uid}-g{g}">{group.label}</span>
+          {#each group.ids as id (id)}
+            {@const shown = overlays.includes(id)}
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={shown}
+              tabindex="-1"
+              onclick={() => onOverlayChange(id, !shown)}
+            >
+              <span>{OVERLAY_LABELS[id]}</span>
+              <span class="box" aria-hidden="true">
+                {#if shown}<Check size={12} strokeWidth={3} />{/if}
+              </span>
+            </button>
+          {/each}
+        </div>
       {/each}
     </div>
   {/if}
@@ -175,6 +185,10 @@
     color: var(--fg);
     font: 700 12.5px var(--font-display);
     cursor: pointer;
+    transition:
+      border-color 0.15s,
+      color 0.15s,
+      transform 0.05s;
   }
 
   .trigger:hover,
@@ -183,14 +197,24 @@
     color: var(--accent-strong);
   }
 
+  .trigger:active {
+    transform: translateY(1px);
+  }
+
   .menu {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    min-width: 178px;
-    /* Fonds et calques nombreux : la liste défile si la carte est basse. */
-    max-height: min(70vh, 560px);
+    gap: 1px;
+    min-width: 200px;
+    /*
+     * Fonds et calques nombreux : la liste tient dans la hauteur de la carte (`--basemap-menu-max`,
+     * fixée par TripMap) et ne défile que sur une carte basse.
+     */
+    max-height: var(--basemap-menu-max, min(70vh, 560px));
     overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
     padding: 5px;
     border: 1px solid var(--line);
     border-radius: var(--radius-md);
@@ -198,12 +222,19 @@
     box-shadow: var(--shadow-window);
   }
 
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+
   .menu button {
     display: flex;
+    flex: none;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
-    padding: 8px 10px;
+    gap: var(--space-3);
+    padding: 6px 10px;
     border: 0;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -212,27 +243,62 @@
     text-align: left;
     white-space: nowrap;
     cursor: pointer;
+    transition: background-color 0.12s;
   }
 
-  .menu button:hover,
-  .menu button:focus-visible {
+  .menu button:hover {
     background: var(--surface-2);
-    outline: none;
   }
 
-  .sep {
-    height: 1px;
-    margin: 3px 4px;
-    background: var(--line);
-  }
-
-  .menu button[aria-checked='true'] {
+  /* Fond choisi : teinté. Les calques cochés se lisent à leur case, sans teinte. */
+  .menu button[role='menuitemradio'][aria-checked='true'] {
     background: var(--accent-soft);
     color: var(--accent-strong);
   }
 
+  .menu button[role='menuitemradio'][aria-checked='true']:hover {
+    background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  }
+
+  /* Focus clavier visible sur toute ligne, cochée ou non. */
+  .menu button:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+
+  .box {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1.5px solid color-mix(in srgb, var(--muted) 55%, var(--line));
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--on-accent);
+    transition:
+      background-color 0.12s,
+      border-color 0.12s;
+  }
+
+  .menu button:hover .box {
+    border-color: var(--muted);
+  }
+
+  .menu button[aria-checked='true'] .box {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .sep {
+    flex: none;
+    height: 1px;
+    margin: 4px 4px 2px;
+    background: var(--line);
+  }
+
   .group {
-    padding: 4px 10px 0;
+    padding: 4px 10px 2px;
     color: var(--muted);
     font: 800 10px var(--font-display);
     letter-spacing: 0.08em;

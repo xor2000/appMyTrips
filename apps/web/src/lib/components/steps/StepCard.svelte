@@ -214,23 +214,29 @@
     color: var(--fg);
     text-align: left;
     cursor: inherit;
+    /* Le contour du focus clavier suit les coins de la carte. */
+    border-radius: inherit;
   }
 
   /*
    * Variante compacte (idées), inspirée des listes de Google My Maps : lignes fines sans cadre,
    * icône colorée sans pastille, nom seul ; fond léger au survol et pour la mise en évidence.
    */
+  /*
+   * `--row-bg` : fond de la liste qui porte la ligne (timeline, dossier), pour que la ligne
+   * pointillée ne traverse pas la ligne d'étape ; transparent ailleurs (idées).
+   */
   .dense .box {
     border-color: transparent;
     border-radius: var(--radius-sm);
-    background: transparent;
+    background: var(--row-bg, transparent);
     box-shadow: none;
     transition: background-color 0.12s;
   }
 
   .dense .box:hover,
   .card.dense.highlighted .box {
-    background: color-mix(in srgb, var(--fg) 7%, transparent);
+    background: color-mix(in srgb, var(--fg) 7%, var(--row-bg, transparent));
     box-shadow: none;
   }
 
@@ -299,13 +305,18 @@
     box-shadow: var(--shadow-card);
   }
 
-  /* Une ligne : le nom se raccourcit d'abord, puis le type ; les pastilles gardent leur place. */
+  /*
+   * Une ligne d'ordinaire : le type et la durée cèdent leur place d'abord. Quand le nom et les
+   * pastilles ne tiennent plus ensemble, les pastilles passent sous le nom plutôt que de le
+   * tronquer (le type, de base nulle, ne déclenche jamais ce passage à la ligne).
+   */
   .text {
     flex: 1;
     min-width: 0;
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px;
+    gap: 2px 6px;
     white-space: nowrap;
   }
 
@@ -361,10 +372,11 @@
     white-space: nowrap;
   }
 
-  /* Le type et la durée cèdent leur place avant le nom (rétrécissement bien plus fort). */
+  /* Le type et la durée prennent la place restante, jusqu'à leur longueur, et cèdent avant le nom. */
   .meta {
-    flex: 0 1000 auto;
+    flex: 1 1000 0;
     min-width: 0;
+    max-width: max-content;
     overflow: hidden;
     font-size: 12px;
     color: var(--muted);

@@ -165,7 +165,8 @@
     padding: var(--space-2);
     border: 1.5px var(--group-edge-style) color-mix(in srgb, var(--gc) 45%, var(--group-edge));
     border-radius: var(--group-radius);
-    background: color-mix(in srgb, var(--gc) 6%, var(--surface));
+    --row-bg: color-mix(in srgb, var(--gc) 6%, var(--surface));
+    background: var(--row-bg);
   }
 
   /* Variante compacte (idées) : marges et en-tête réduits. */
