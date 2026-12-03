@@ -151,6 +151,19 @@
     font-size: 16px;
   }
 
+  /* L'ampoule s'allume quand on survole les idées. */
+  h3 > :global(svg) {
+    transition:
+      color var(--dur-pop),
+      transform var(--dur-pop) var(--ease-pop);
+  }
+
+  .ideas:hover h3 > :global(svg) {
+    color: var(--warn);
+    fill: color-mix(in srgb, var(--warn) 30%, transparent);
+    transform: rotate(-12deg);
+  }
+
   .tools {
     display: flex;
     gap: var(--space-1);

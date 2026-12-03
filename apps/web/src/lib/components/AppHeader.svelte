@@ -59,6 +59,12 @@
 
   .brand img {
     border-radius: 10px;
+    transition: transform var(--dur-pop) var(--ease-pop);
+  }
+
+  /* Le logo penche au survol, comme une étiquette de bagage. */
+  .brand:hover img {
+    transform: rotate(-8deg) scale(1.06);
   }
 
   .brand strong {

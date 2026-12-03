@@ -257,6 +257,24 @@
     font-size: 12px;
     line-height: 1.25;
     cursor: pointer;
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+
+  .tab:hover:not([aria-selected='true']) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  }
+
+  /* Pastille d'alerte : une pulsation douce à son apparition. */
+  .alert {
+    animation: alert-pop var(--dur-pop) var(--ease-pop);
+  }
+
+  @keyframes alert-pop {
+    from {
+      transform: scale(0);
+    }
   }
 
   /*

@@ -80,17 +80,31 @@
 {/if}
 
 <style>
+  /* La journée se dessine de gauche à droite à l'affichage du jour. */
   .bar {
     display: flex;
     height: 8px;
     border-radius: var(--radius-pill);
     overflow: hidden;
     background: var(--bg);
+    animation: bar-draw 0.6s var(--ease-out) both;
   }
 
+  @keyframes bar-draw {
+    from {
+      clip-path: inset(0 100% 0 0 round 999px);
+    }
+
+    to {
+      clip-path: inset(0 0 0 0 round 999px);
+    }
+  }
+
+  /* Une étape ajoutée ou une durée changée : les parts glissent vers leur nouvelle taille. */
   .segment {
     flex-basis: 0;
     min-width: 4px;
+    transition: flex-grow 0.45s var(--ease-out);
   }
 
   /* Légende à gauche, contenu ajouté (taille des lieux) à droite. */

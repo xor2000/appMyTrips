@@ -161,6 +161,20 @@
     color: color-mix(in srgb, var(--c) var(--leg-icon-ink), var(--surface));
   }
 
+  /* Le véhicule avance au survol du trajet (la tuile ne bouge pas). */
+  .icon > :global(svg),
+  .modes button > :global(svg) {
+    transition: transform var(--dur-pop) var(--ease-pop);
+  }
+
+  .line:hover .icon > :global(svg) {
+    transform: translateX(3px);
+  }
+
+  .modes button:hover:not(:disabled) > :global(svg) {
+    transform: translateY(-2px) scale(1.12);
+  }
+
   .values {
     font-family: var(--font-mono);
   }
@@ -258,6 +272,12 @@
   .modes button:hover:not(:disabled) {
     background: var(--accent-soft);
     color: var(--accent-strong);
+  }
+
+  .modes button {
+    transition:
+      background-color var(--dur-fast),
+      color var(--dur-fast);
   }
 
   .resume {

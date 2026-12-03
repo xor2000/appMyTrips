@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { describe, expect, it, vi } from 'vitest';
+import type { ScheduledItem } from '@mytrips/core';
 import { makeStep } from '#lib/test/fixtures.ts';
 import StepCard from './StepCard.svelte';
 
@@ -90,6 +91,37 @@ describe('StepCard', () => {
     const free = screen.getByTestId('free-time');
     expect(free.textContent?.trim()).toBe('1 h 15 de temps libre');
     expect(free.querySelector('svg')).toBeTruthy();
+  });
+
+  it('pulsation du conflit : à son apparition seulement, pas à l’affichage d’une carte déjà en conflit', async () => {
+    const time = (lateMin: number): ScheduledItem => ({
+      key: 's1',
+      kind: 'step',
+      start: { time: '10:30', dayOffset: 0 },
+      end: { time: '12:30', dayOffset: 0 },
+      timezone: 'Europe/Paris',
+      freeBeforeMin: 0,
+      issues: lateMin > 0 ? [{ kind: 'conflict' as const, lateMin }] : [],
+    });
+    const base = {
+      step: makeStep(),
+      canEdit: true,
+      highlighted: false,
+      onEdit: vi.fn(),
+      onContextMenu: vi.fn(),
+    };
+    // Déjà en conflit à l'affichage : liseré, sans pulsation.
+    const first = render(StepCard, { props: { ...base, time: time(20) } });
+    expect(first.getByTestId('step-card').classList.contains('pulse')).toBe(false);
+    first.unmount();
+    // Le conflit apparaît sur une carte affichée : pulsation.
+    const { getByTestId, rerender } = render(StepCard, { props: { ...base, time: time(0) } });
+    expect(getByTestId('step-card').classList.contains('pulse')).toBe(false);
+    await rerender({ ...base, time: time(15) });
+    expect(getByTestId('step-card').classList.contains('pulse')).toBe(true);
+    // Conflit résolu : plus de pulsation.
+    await rerender({ ...base, time: time(0) });
+    expect(getByTestId('step-card').classList.contains('pulse')).toBe(false);
   });
 
   it('arrivée le lendemain : « +1 j »', () => {

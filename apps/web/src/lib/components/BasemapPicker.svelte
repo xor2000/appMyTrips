@@ -290,6 +290,18 @@
     background: var(--accent);
   }
 
+  /* La coche apparaît d'un petit saut quand on affiche un calque. */
+  .box > :global(svg) {
+    animation: tick-pop var(--dur-pop) var(--ease-pop);
+  }
+
+  @keyframes tick-pop {
+    from {
+      transform: scale(0.3);
+      opacity: 0;
+    }
+  }
+
   .sep {
     flex: none;
     height: 1px;

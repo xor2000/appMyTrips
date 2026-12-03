@@ -1,5 +1,6 @@
 <script lang="ts">
   import { STEP_TYPE_INFO, type ScheduledItem, type Step } from '@mytrips/core';
+  import { untrack } from 'svelte';
   import Clock from 'lucide-svelte/icons/clock';
   import Hourglass from 'lucide-svelte/icons/hourglass';
   import Lock from 'lucide-svelte/icons/lock';
@@ -45,6 +46,19 @@
   const late = $derived(
     time?.issues.reduce((t, i) => t + (i.kind === 'conflict' ? i.lateMin : 0), 0) ?? 0,
   );
+
+  /*
+   * Pulsation du liseré rouge : seulement quand un conflit apparaît sur la carte affichée (une
+   * modification), pas à chaque affichage d'une carte déjà en conflit (changement de jour).
+   */
+  let pulse = $state(false);
+  let wasLate = untrack(() => late > 0);
+  $effect(() => {
+    const isLate = late > 0;
+    if (isLate && !wasLate) pulse = true;
+    if (!isLate) pulse = false;
+    wasLate = isLate;
+  });
   /** Horaires affichés à droite : début mis en avant, fin dessous. */
   const clock = $derived.by(() => {
     if (!time || step.kind === 'group') return null;
@@ -67,6 +81,7 @@
   class:dense
   class:highlighted
   class:conflict={late > 0}
+  class:pulse
   data-testid="step-card"
   data-step-id={step.id}
   role="listitem"
@@ -79,7 +94,12 @@
     onContextMenu(step, { x: e.clientX, y: e.clientY });
   }}
 >
-  <div class="box">
+  <div
+    class="box"
+    onanimationend={(e) => {
+      if (e.animationName.endsWith('conflict-pulse')) pulse = false;
+    }}
+  >
     <button
       type="button"
       class="main"
@@ -175,11 +195,39 @@
     border-radius: var(--card-radius);
     background: color-mix(in srgb, var(--c) var(--card-tint), var(--surface));
     box-shadow: 0 2px 0 color-mix(in srgb, var(--c) var(--card-lift), transparent);
-    transition: box-shadow 0.15s;
+    transition:
+      box-shadow 0.15s,
+      border-color var(--dur-fast);
   }
 
+  /* Survol : le filet prend la couleur du type ; la carte ne bouge pas. */
+  .card:hover .box {
+    border-color: color-mix(in srgb, var(--c) 45%, var(--line));
+  }
+
+  /* Conflit : liseré rouge ; à son apparition, deux ondes partent du liseré pour attirer l'œil. */
   .card.conflict .box {
     box-shadow: 0 0 0 2px var(--bad);
+  }
+
+  .card.conflict.pulse .box {
+    animation: conflict-pulse 0.7s cubic-bezier(0.33, 1, 0.68, 1) 2;
+  }
+
+  /* L'onde démarre au-delà du liseré (3 px), reste visible puis s'éteint vers 70 %. */
+  @keyframes conflict-pulse {
+    0% {
+      box-shadow:
+        0 0 0 2px var(--bad),
+        0 0 0 3px color-mix(in srgb, var(--bad) 50%, transparent);
+    }
+
+    70%,
+    100% {
+      box-shadow:
+        0 0 0 2px var(--bad),
+        0 0 0 10px color-mix(in srgb, var(--bad) 0%, transparent);
+    }
   }
 
   /* Mise en évidence sans déplacement : un liseré seulement (rien ne bouge au survol). */
@@ -200,6 +248,15 @@
     background: var(--ok-soft);
     color: var(--ok);
     font: 700 12px var(--font-display);
+  }
+
+  /* Le sablier se retourne au survol : le temps libre s'écoule. */
+  .free > :global(svg) {
+    transition: transform 0.6s var(--ease-out);
+  }
+
+  .free:hover > :global(svg) {
+    transform: rotate(180deg);
   }
 
   .main {
@@ -288,6 +345,21 @@
     border-radius: var(--icon-radius);
     background: color-mix(in srgb, var(--c) var(--icon-tint), transparent);
     color: color-mix(in srgb, var(--c) var(--icon-ink), var(--on-type));
+    transition: background-color var(--dur-fast);
+  }
+
+  /* Survol de la carte : la tuile se colore un peu plus et le pictogramme s'incline, comme un
+     onglet de carnet qu'on effleure (seule l'icône bouge, jamais la carte). */
+  .icon > :global(svg) {
+    transition: transform var(--dur-pop) var(--ease-pop);
+  }
+
+  .card:not(.dense):hover .icon {
+    background: color-mix(in srgb, var(--c) calc(var(--icon-tint) + 10%), transparent);
+  }
+
+  .card:hover .icon > :global(svg) {
+    transform: rotate(-10deg) scale(1.14);
   }
 
   .label {
