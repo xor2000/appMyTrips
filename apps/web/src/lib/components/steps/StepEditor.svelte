@@ -25,7 +25,7 @@
   import ImageIcon from 'lucide-svelte/icons/image';
   import Trash2 from 'lucide-svelte/icons/trash-2';
   import MapPin from 'lucide-svelte/icons/map-pin';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { dayTitle, formatHour, formatKm } from '#lib/format.ts';
   import { readGpxFile } from '#lib/gpx/import.ts';
   import { STEP_ICONS } from '#lib/steps/icons.ts';
@@ -99,11 +99,29 @@
     { id: 'orga', label: 'Organisation', error: errorTab === 'orga' },
   ]);
 
-  /** Erreur de saisie : message, et l'onglet du champ en cause est affiché. */
-  function fail(message: string, where: Tab) {
+  /** Champ en erreur : marqué (`aria-invalid`), relié au message et focalisé. */
+  type Field = 'name' | 'bookingUrl' | 'lat' | 'lng' | 'checkOut';
+  let invalid = $state<Field | null>(null);
+  const fieldId = (f: Field) => `${uid}-${f}`;
+  const errorId = `${uid}-error`;
+  /** Attributs d'un champ : marqué et relié au message quand il est en cause. */
+  const invalidAttrs = (f: Field) =>
+    invalid === f ? { 'aria-invalid': 'true' as const, 'aria-describedby': errorId } : {};
+  /** Saisie dans le champ en cause : il n'est plus marqué. */
+  const clearInvalid = (f: Field) => {
+    if (invalid === f) invalid = null;
+  };
+
+  /** Erreur de saisie : message, onglet du champ en cause affiché, champ marqué et focalisé. */
+  async function fail(message: string, where: Tab, field?: Field) {
     error = message;
     errorTab = where;
     tab = where;
+    invalid = field ?? null;
+    if (field) {
+      await tick();
+      document.getElementById(fieldId(field))?.focus();
+    }
   }
 
   // Valeurs de départ, lues une seule fois à l'ouverture.
@@ -269,8 +287,9 @@
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     errorTab = null;
+    invalid = null;
     if (!name.trim()) {
-      fail('Le nom est obligatoire.', 'lieu');
+      fail('Le nom est obligatoire.', 'lieu', 'name');
       return;
     }
     // Le lien n'existe pas pour un séjour (champ masqué) : pas de contrôle.
@@ -279,7 +298,7 @@
       bookingUrl.trim() &&
       !/^https?:\/\/[^\s/?#]+\S*$/i.test(bookingUrl.trim())
     ) {
-      fail('Le lien de réservation doit commencer par http:// ou https://.', 'orga');
+      fail('Le lien de réservation doit commencer par http:// ou https://.', 'orga', 'bookingUrl');
       return;
     }
     if (creating) {
@@ -292,11 +311,11 @@
       const la = Number(lat);
       const ln = Number(lng);
       if (String(lat).trim() === '' || !Number.isFinite(la) || la < -90 || la > 90) {
-        fail('La latitude doit être comprise entre -90 et 90.', 'orga');
+        fail('La latitude doit être comprise entre -90 et 90.', 'orga', 'lat');
         return;
       }
       if (String(lng).trim() === '' || !Number.isFinite(ln) || ln < -180 || ln > 180) {
-        fail('La longitude doit être comprise entre -180 et 180.', 'orga');
+        fail('La longitude doit être comprise entre -180 et 180.', 'orga', 'lng');
         return;
       }
       patch.lat = la;
@@ -350,13 +369,13 @@
   async function create() {
     const point = readPoint();
     if (typeof point === 'string') {
-      fail(point, 'orga');
+      fail(point, 'orga', point.startsWith('La latitude') ? 'lat' : 'lng');
       return;
     }
     let result: NewPlaceResult;
     if (type === 'stay') {
       if (!checkInDate || !checkOutDate || checkOutDate <= checkInDate) {
-        fail('Le départ doit être au moins le lendemain de l’arrivée.', 'orga');
+        fail('Le départ doit être au moins le lendemain de l’arrivée.', 'orga', 'checkOut');
         return;
       }
       result = {
@@ -462,7 +481,14 @@
         <div class="col">
           <label class="field ref">
             Nom du lieu
-            <input type="text" bind:value={name} maxlength="200" />
+            <input
+              type="text"
+              id={fieldId('name')}
+              bind:value={name}
+              maxlength="200"
+              oninput={() => clearInvalid('name')}
+              {...invalidAttrs('name')}
+            />
           </label>
           <!-- Catégories en grille de boutons icône et libellé (`.cat-grid` de la maquette). -->
           <fieldset class="field ref">
@@ -527,7 +553,14 @@
             <div class="field-row">
               <label class="field ref">
                 Départ le
-                <input type="date" bind:value={checkOutDate} min={checkInDate} />
+                <input
+                  type="date"
+                  id={fieldId('checkOut')}
+                  bind:value={checkOutDate}
+                  min={checkInDate}
+                  oninput={() => clearInvalid('checkOut')}
+                  {...invalidAttrs('checkOut')}
+                />
               </label>
               <label class="field ref">
                 Départ à
@@ -592,11 +625,29 @@
           <div class="field-row">
             <label class="field ref">
               Latitude
-              <input type="number" step="any" min="-90" max="90" bind:value={lat} />
+              <input
+                type="number"
+                step="any"
+                min="-90"
+                max="90"
+                id={fieldId('lat')}
+                bind:value={lat}
+                oninput={() => clearInvalid('lat')}
+                {...invalidAttrs('lat')}
+              />
             </label>
             <label class="field ref">
               Longitude
-              <input type="number" step="any" min="-180" max="180" bind:value={lng} />
+              <input
+                type="number"
+                step="any"
+                min="-180"
+                max="180"
+                id={fieldId('lng')}
+                bind:value={lng}
+                oninput={() => clearInvalid('lng')}
+                {...invalidAttrs('lng')}
+              />
             </label>
           </div>
         </section>
@@ -611,7 +662,14 @@
               </label>
               <label class="field ref">
                 Lien de réservation
-                <input type="url" bind:value={bookingUrl} placeholder="https://…" />
+                <input
+                  type="url"
+                  id={fieldId('bookingUrl')}
+                  bind:value={bookingUrl}
+                  placeholder="https://…"
+                  oninput={() => clearInvalid('bookingUrl')}
+                  {...invalidAttrs('bookingUrl')}
+                />
               </label>
               <label class="field ref">
                 Horaires d’ouverture
@@ -670,7 +728,7 @@
     </TabPanel>
   </form>
   {#if error}
-    <p class="form-error" role="alert">{error}</p>
+    <p class="form-error" id={errorId} role="alert">{error}</p>
   {/if}
 
   {#snippet actions()}
@@ -801,7 +859,8 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--space-3);
-    align-items: start;
+    /* Encarts côte à côte de même hauteur (Planning et Position). */
+    align-items: stretch;
   }
 
   .wide-row {
