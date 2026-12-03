@@ -101,6 +101,33 @@ describe('StepEditor', () => {
     expect(screen.getByLabelText('contient une erreur')).toBeTruthy();
   });
 
+  it('erreur de saisie : le champ en cause est marqué, relié au message et reçoit le focus', async () => {
+    setup();
+    const nameInput = screen.getByLabelText('Nom du lieu');
+    await fireEvent.input(nameInput, { target: { value: ' ' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(nameInput.getAttribute('aria-invalid')).toBe('true');
+    const message = document.getElementById(nameInput.getAttribute('aria-describedby') ?? '');
+    expect(message?.textContent).toBe('Le nom est obligatoire.');
+    expect(document.activeElement).toBe(nameInput);
+    // Le champ corrigé n'est plus marqué.
+    await fireEvent.input(nameInput, { target: { value: 'Louvre' } });
+    expect(nameInput.getAttribute('aria-invalid')).toBeNull();
+  });
+
+  it('lien de réservation invalide : champ marqué dans l’onglet Organisation', async () => {
+    setup();
+    await organisation();
+    const url = screen.getByLabelText('Lien de réservation');
+    await fireEvent.input(url, { target: { value: 'www.exemple.fr' } });
+    await fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(url.getAttribute('aria-invalid')).toBe('true');
+    expect(document.activeElement).toBe(url);
+    expect(screen.getByLabelText('Nom du lieu').getAttribute('aria-invalid')).toBeNull();
+  });
+
   it('photo du lieu : aperçu, remplacer (envoyée aussitôt) et retirer', async () => {
     const props = setup(makeStep({ photo: 'p1' }), undefined, {
       photoUrl: '/api/trips/t1/steps/s1/photo/p1',
