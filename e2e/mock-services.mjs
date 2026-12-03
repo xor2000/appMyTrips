@@ -97,16 +97,20 @@ const LABELS = {
 const GUIDES = { Q90: { frwikivoyage: { title: 'Paris' } } };
 
 function wikidataApi(params) {
-  // Libellés et alias, toutes langues, des articles proches (rapprochement d'un nom étranger).
-  if (params.get('titles') && params.get('props') === 'labels|aliases|sitelinks') {
-    const titles = (params.get('titles') ?? '').split('|');
+  // Entités autour d'un point : le Louvre, partout (rapprochement d'un nom étranger).
+  if (params.get('list') === 'geosearch') {
+    return { query: { geosearch: [{ title: 'Q19675', dist: 15 }] } };
+  }
+  // Libellés et alias, toutes langues, des entités proches.
+  if (params.get('props') === 'labels|aliases') {
+    const ids = (params.get('ids') ?? '').split('|');
     return {
-      entities: titles.includes('Musée du Louvre')
+      entities: ids.includes('Q19675')
         ? {
             Q19675: {
               id: 'Q19675',
-              sitelinks: { frwiki: { title: 'Musée du Louvre' } },
               labels: { es: { value: 'Museo del Louvre' }, fr: { value: 'musée du Louvre' } },
+              aliases: { es: [{ value: 'Pirámides del Louvre' }] },
             },
           }
         : {},

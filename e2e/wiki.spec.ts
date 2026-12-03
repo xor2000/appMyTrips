@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addPlaceViaMap, showTab } from './place-helpers';
+import { clickMapAt, type MapTestWindow } from './map-helpers';
 
 /** Style de carte minimal : les e2e ne dépendent pas des serveurs de tuiles. */
 const EMPTY_STYLE = {
@@ -259,4 +260,43 @@ test('fiche « Informations » : lieu nommé dans une autre langue, retrouvé pa
     'href',
     'https://www.louvre.fr',
   );
+});
+
+test('fiche « Informations » : lieu choisi sur la carte et nommé autrement, retrouvé parmi les entités Wikidata proches', async ({
+  page,
+}) => {
+  await tripCenteredOnLouvre(page);
+  // Lieu choisi sur la carte (sans élément OSM relié à Wikidata), nommé comme un alias espagnol
+  // (« Pirámides del Louvre ») mais comme aucun titre français : seule la recherche des entités
+  // Wikidata autour du point le retrouve.
+  await page.getByRole('button', { name: 'Ajouter un lieu', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Ajouter un lieu' });
+  await dialog.getByRole('button', { name: 'Choisir sur la carte' }).click();
+  await expect(dialog).toBeHidden();
+  await expect
+    .poll(() => page.evaluate(() => typeof (window as MapTestWindow).__mapProjectForTests))
+    .toBe('function');
+  // Carte immobile avant de cliquer : sinon le clic peut se perdre.
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const project = (window as MapTestWindow).__mapProjectForTests!;
+        const before = project([2.3377, 48.8607]);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        const after = project([2.3377, 48.8607]);
+        return before.x === after.x && before.y === after.y;
+      }),
+    )
+    .toBe(true);
+  await clickMapAt(page, [2.3377, 48.8607]);
+  const form = page.getByRole('dialog', { name: 'Nouveau lieu' });
+  await expect(form.getByLabel('Nom du lieu')).toHaveValue('Lieu sur la carte');
+  await form.getByLabel('Nom du lieu').fill('Les Pyramides du Louvre');
+  await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(form).toHaveCount(0);
+
+  await page.locator('.map-marker', { hasText: '2' }).click();
+  await page.getByTestId('step-popup').getByRole('button', { name: 'Informations' }).click();
+  const info = page.getByRole('dialog', { name: 'Les Pyramides du Louvre' });
+  await expect(info).toContainText('Musée d’art à Paris');
 });

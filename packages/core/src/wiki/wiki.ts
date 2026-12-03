@@ -250,14 +250,105 @@ export function parseGeosearch(
   return articles.sort((a, b) => a.distanceM - b.distanceM);
 }
 
-/** Mots significatifs d'un nom : sans accents, casse ni ponctuation, mots de 3 lettres ou plus. */
+/**
+ * Articles et mots de liaison de 3 lettres ou plus (français, espagnol, italien, portugais,
+ * anglais, allemand) : « Les Setas de Séville » et « Setas de Sevilla » ont les mêmes mots utiles.
+ */
+const STOP_WORDS = new Set([
+  'les',
+  'des',
+  'aux',
+  'une',
+  'los',
+  'las',
+  'del',
+  'della',
+  'delle',
+  'dello',
+  'degli',
+  'dei',
+  'gli',
+  'das',
+  'the',
+  'and',
+  'der',
+  'die',
+  'den',
+  'dem',
+  'und',
+]);
+
+/**
+ * Mots significatifs d'un nom : sans accents, casse ni ponctuation, mots de 3 lettres ou plus,
+ * sans articles ni mots de liaison.
+ */
 function words(name: string): string[] {
   return name
     .normalize('NFD')
     .replace(/\p{Diacritic}/gu, '')
     .toLowerCase()
     .split(/[^a-z0-9]+/)
-    .filter((w) => w.length >= 3);
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+/**
+ * Parties d'un nom composé (« Setas de Sevilla - Metropol Parasol », « Metropol Parasol (Las
+ * Setas) »), découpées en mots significatifs ; null pour un nom simple.
+ */
+function nameParts(name: string): string[][] | null {
+  const parts = name
+    .split(/[()[\]]|\s[-–—|/]\s/)
+    .map(words)
+    .filter((p) => p.length > 0);
+  return parts.length >= 2 ? parts : null;
+}
+
+/** Distance d'édition entre deux mots (insertion, suppression, substitution), arrêtée à `max` + 1. */
+function editDistance(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    let best = i;
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      const value = Math.min(prev[j]! + 1, row[j - 1]! + 1, prev[j - 1]! + cost);
+      row.push(value);
+      best = Math.min(best, value);
+    }
+    if (best > max) return max + 1;
+    prev = row;
+  }
+  return prev[b.length]!;
+}
+
+/**
+ * Même mot, à une variante d'écriture près entre langues (« Séville » / « Sevilla », « musée » /
+ * « museo », « pyramides » / « pirámides ») : une lettre d'écart pour un mot de 5 lettres ou
+ * plus, deux à partir de 8. Aucune tolérance pour les mots courts (« Lyon » n'est pas « Lyan »).
+ */
+function sameWord(a: string, b: string): boolean {
+  if (a === b) return true;
+  const shortest = Math.min(a.length, b.length);
+  if (shortest < 5) return false;
+  const max = Math.max(a.length, b.length) >= 8 ? 2 : 1;
+  return editDistance(a, b, max) <= max;
+}
+
+const hasWord = (list: string[], word: string) => list.some((w) => sameWord(w, word));
+
+/** Tous les mots de `part` se retrouvent dans `label` (à une variante d'écriture près). */
+const allIn = (part: string[], label: string[]) => part.every((w) => hasWord(label, w));
+
+/**
+ * Un nom composé correspond à un lieu quand chacune de ses parties est incluse dans l'un des noms
+ * du lieu, et qu'au moins une partie a deux mots : « Metropol Parasol (Las Setas) » pour Metropol
+ * Parasol (alias « Setas de Sevilla »). Jamais une partie seule : « Hotel Inglaterra (Plaza
+ * Nueva) » ou « Parking Indigo - Place Vendôme » ne reçoivent pas la fiche du lieu voisin.
+ */
+function partsMatch(parts: string[][] | null, names: string[][]): boolean {
+  if (!parts || !parts.some((p) => p.length >= 2)) return false;
+  return parts.every((p) => names.some((n) => allIn(p, n)));
 }
 
 /**
@@ -269,7 +360,12 @@ function words(name: string): string[] {
 export function findArticleByName(articles: NearbyArticle[], name: string): string | null {
   const target = words(name);
   if (target.length === 0) return null;
-  return articles.find((a) => sameName(target, words(a.title)))?.title ?? null;
+  const parts = nameParts(name);
+  for (const a of articles) {
+    const title = words(a.title);
+    if (sameName(target, title) || partsMatch(parts, [title])) return a.title;
+  }
+  return null;
 }
 
 /** Règle de `findArticleByName` sur deux noms déjà découpés en mots significatifs. */
@@ -277,8 +373,8 @@ function sameName(target: string[], candidate: string[]): boolean {
   if (target.length === 0 || candidate.length === 0) return false;
   const [short, long] =
     candidate.length <= target.length ? [candidate, target] : [target, candidate];
-  const same = short.length === 1 ? long.length === 1 && short[0] === long[0] : true;
-  return same && short.every((w) => long.includes(w));
+  if (short.length === 1) return long.length === 1 && short[0] === long[0];
+  return short.every((w) => hasWord(long, w));
 }
 
 /** Libellés et alias d'une entité, dans toutes les langues, sans doublon. */
@@ -301,38 +397,53 @@ function entityNames(raw: Record<string, unknown>): Set<string> {
  */
 function nameInLabel(target: string[], label: string[]): boolean {
   if (target.length === 1) return label.length === 1 && label[0] === target[0];
-  return target.length > 0 && target.every((w) => label.includes(w));
+  return target.length > 0 && target.every((w) => hasWord(label, w));
 }
 
 /**
  * Entité dont un libellé ou un alias, dans n'importe quelle langue, contient tous les mots du nom
- * du lieu (`nameInLabel`). `body` : réponse de `wbgetentities` (`sites=frwiki`,
- * `props=labels|aliases|sitelinks`) pour les articles `titles`, examinés dans leur ordre (le plus
- * proche d'abord). Retrouve « Plaza Nueva » derrière l'article « Place Neuve (Séville) ».
+ * du lieu (`nameInLabel`), ou d'une partie d'un nom composé. `body` : réponse de `wbgetentities`
+ * (`props=labels|aliases`) pour les entités `ids`, examinées dans leur ordre (la plus proche
+ * d'abord). Retrouve « Plaza Nueva » (Q5518485, article « Place Neuve (Séville) ») et « Les Setas
+ * de Séville » (alias espagnol « Setas de Sevilla » de Metropol Parasol).
  */
-export function findEntityByNames(
-  body: unknown,
-  titles: string[],
-  name: string,
-): { id: string; title: string } | null {
+export function findEntityByNames(body: unknown, ids: string[], name: string): string | null {
   const target = words(name);
   if (target.length === 0 || !isRecord(body) || !isRecord(body.entities)) return null;
-  const byTitle = new Map<string, { id: string; raw: Record<string, unknown> }>();
-  for (const [id, raw] of Object.entries(body.entities)) {
-    if (!/^Q\d+$/.test(id) || !isRecord(raw) || !isRecord(raw.sitelinks)) continue;
-    const link = raw.sitelinks.frwiki;
-    if (isRecord(link) && typeof link.title === 'string') byTitle.set(link.title, { id, raw });
-  }
-  // Libellés découpés à la demande, du plus proche au plus loin : arrêt à la première
-  // correspondance (réponse parfois volumineuse, 10 ms de CPU par requête du Worker).
-  for (const title of titles) {
-    const entity = byTitle.get(title);
-    if (!entity) continue;
-    for (const n of entityNames(entity.raw)) {
-      if (nameInLabel(target, words(n))) return { id: entity.id, title };
+  const entities = body.entities;
+  const parts = nameParts(name);
+  // Libellés découpés une fois par entité, de la plus proche à la plus lointaine : arrêt à la
+  // première correspondance (réponse parfois volumineuse, 10 ms de CPU par requête du Worker).
+  for (const id of ids) {
+    const raw = entities[id];
+    if (!/^Q\d+$/.test(id) || !isRecord(raw)) continue;
+    const labels = [...entityNames(raw)].map(words);
+    if (labels.some((label) => nameInLabel(target, label)) || partsMatch(parts, labels)) {
+      return id;
     }
   }
   return null;
+}
+
+/**
+ * Identifiants des entités Wikidata d'une réponse `list=geosearch` de Wikidata (entités ayant des
+ * coordonnées, P625), de la plus proche à la plus lointaine, sans doublon. Ne dépend d'aucun
+ * article : une entité qui n'a d'article qu'en espagnol est aussi trouvée.
+ */
+export function parseWikidataGeosearch(body: unknown): string[] {
+  const list =
+    isRecord(body) && isRecord(body.query) && Array.isArray(body.query.geosearch)
+      ? body.query.geosearch
+      : [];
+  const found: { id: string; dist: number }[] = [];
+  const seen = new Set<string>();
+  for (const raw of list) {
+    if (!isRecord(raw) || typeof raw.title !== 'string' || typeof raw.dist !== 'number') continue;
+    if (!/^Q\d+$/.test(raw.title) || seen.has(raw.title)) continue;
+    seen.add(raw.title);
+    found.push({ id: raw.title, dist: raw.dist });
+  }
+  return found.sort((a, b) => a.dist - b.dist).map((f) => f.id);
 }
 
 /** Entité Wikidata du tag `wikidata` d'un élément OpenStreetMap ; null si absent ou invalide. */

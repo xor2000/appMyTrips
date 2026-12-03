@@ -8,6 +8,7 @@ import {
   type RouteResult,
 } from '@mytrips/core';
 import type { Bindings } from '../env';
+import { contactUserAgent } from '../poi/providers';
 
 const DEFAULT_OSRM_URL = 'https://routing.openstreetmap.de';
 const DEFAULT_TRANSITOUS_URL = 'https://api.transitous.org';
@@ -28,16 +29,6 @@ const OSRM_NO_ROUTE = new Set(['NoRoute', 'NoSegment']);
 
 /** Aucun itinéraire n'existe (pas de route, pas de transport en commun). */
 export class NoRouteError extends Error {}
-
-/**
- * User-Agent du routage. Transitous demande le nom, la version et un moyen de contact :
- * `CONTACT_URL` (URL du projet), sans donnée personnelle par défaut.
- */
-export function routingUserAgent(env: Bindings) {
-  return env.CONTACT_URL
-    ? `MyTrips/0.1 (+${env.CONTACT_URL})`
-    : 'MyTrips/0.1 (application personnelle de carnet de voyage)';
-}
 
 function pathLengthM(points: readonly LatLng[]) {
   let total = 0;
@@ -60,7 +51,7 @@ async function osrmRoute(
   const res = await fetchImpl(
     `${base}/${server}/route/v1/driving/${coords}?overview=full&geometries=polyline`,
     {
-      headers: { accept: 'application/json', 'user-agent': routingUserAgent(env) },
+      headers: { accept: 'application/json', 'user-agent': contactUserAgent(env) },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     },
   );
@@ -111,7 +102,7 @@ async function transitousRoute(
   url.searchParams.set('toPlace', `${to.lat},${to.lng}`);
   if (departAt) url.searchParams.set('time', departAt);
   const res = await fetchImpl(url.toString(), {
-    headers: { accept: 'application/json', 'user-agent': routingUserAgent(env) },
+    headers: { accept: 'application/json', 'user-agent': contactUserAgent(env) },
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   if (!res.ok) throw new Error(`Transitous ${res.status}`);

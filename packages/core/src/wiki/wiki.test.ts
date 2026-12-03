@@ -3,6 +3,7 @@ import {
   findArticleByName,
   findEntityByNames,
   osmWikidataId,
+  parseWikidataGeosearch,
   parseHistorySection,
   parseGeosearch,
   parseWikidataEntity,
@@ -209,6 +210,22 @@ describe('findArticleByName', () => {
     expect(findArticleByName(results, 'Louvre')).toBeNull();
   });
 
+  it('articles des autres langues ignorés ; variante d’écriture d’une lettre tolérée', () => {
+    const louvre = [{ title: 'Musée du Louvre', distanceM: 30, url: '' }];
+    expect(findArticleByName(louvre, 'Museo del Louvre')).toBe('Musée du Louvre');
+    // Un article seul ne compte pas comme mot : « Les Halles » n'est pas « Forum des Halles ».
+    const halles = [{ title: 'Forum des Halles', distanceM: 30, url: '' }];
+    expect(findArticleByName(halles, 'Les Halles')).toBeNull();
+    // Mots courts : aucune tolérance (« Parc » n'est pas « Paris »).
+    const parc = [{ title: 'Gare de Lyon', distanceM: 30, url: '' }];
+    expect(findArticleByName(parc, 'Gare de Lyan')).toBeNull();
+    // Deux lettres d'écart : seulement pour un mot de 8 lettres ou plus.
+    const cathedral = [{ title: 'Cathédrale de Séville', distanceM: 30, url: '' }];
+    expect(findArticleByName(cathedral, 'Catedral de Sevilla')).toBe('Cathédrale de Séville');
+    const plaza = [{ title: 'Place Neuve', distanceM: 30, url: '' }];
+    expect(findArticleByName(plaza, 'Plaza Nueva')).toBeNull();
+  });
+
   it('aucun article ressemblant : null (jamais le plus proche par défaut)', () => {
     expect(findArticleByName(results, 'Boulangerie Paul')).toBeNull();
     expect(findArticleByName(results, 'de')).toBeNull();
@@ -222,18 +239,16 @@ describe('parseWikidataEntity : entité inexistante', () => {
 });
 
 describe('findEntityByNames', () => {
-  // Réponse de wbgetentities pour les articles proches (sites=frwiki, titles=…).
+  // Réponse de wbgetentities (ids=…, props=labels|aliases) pour les entités proches.
   const body = {
     entities: {
       Q2: {
         id: 'Q2',
-        sitelinks: { frwiki: { title: 'Hôtel de ville de Séville' } },
         labels: { es: { language: 'es', value: 'Casa Consistorial de Sevilla' } },
         aliases: { en: [{ language: 'en', value: 'Seville City Hall' }] },
       },
       Q1: {
         id: 'Q1',
-        sitelinks: { frwiki: { title: 'Place Neuve (Séville)' } },
         labels: {
           fr: { language: 'fr', value: 'Place Neuve' },
           es: { language: 'es', value: 'Plaza Nueva' },
@@ -242,47 +257,98 @@ describe('findEntityByNames', () => {
       '-1': { missing: '' },
     },
   };
-  const titles = ['Place Neuve (Séville)', 'Hôtel de ville de Séville'];
+  const ids = ['Q1', 'Q2'];
 
   it('nom local retrouvé dans les libellés d’une autre langue', () => {
-    expect(findEntityByNames(body, titles, 'Plaza Nueva')).toEqual({
-      id: 'Q1',
-      title: 'Place Neuve (Séville)',
-    });
+    expect(findEntityByNames(body, ids, 'Plaza Nueva')).toBe('Q1');
   });
 
   it('alias pris en compte', () => {
-    expect(findEntityByNames(body, titles, 'Seville city hall')).toEqual({
-      id: 'Q2',
-      title: 'Hôtel de ville de Séville',
-    });
+    expect(findEntityByNames(body, ids, 'Seville city hall')).toBe('Q2');
   });
 
   it('même règle que par le titre : un seul mot en commun ne suffit pas', () => {
-    expect(findEntityByNames(body, titles, 'Plaza')).toBeNull();
-    expect(findEntityByNames(body, titles, 'Boulangerie Paul')).toBeNull();
+    expect(findEntityByNames(body, ids, 'Plaza')).toBeNull();
+    expect(findEntityByNames(body, ids, 'Boulangerie Paul')).toBeNull();
   });
 
   it('libellé inclus dans un nom plus long (hôtel, restaurant du même nom) : pas de rapprochement', () => {
-    expect(findEntityByNames(body, titles, 'Hotel Plaza Nueva')).toBeNull();
-    expect(findEntityByNames(body, titles, 'Restaurante Plaza Nueva')).toBeNull();
+    expect(findEntityByNames(body, ids, 'Hotel Plaza Nueva')).toBeNull();
+    expect(findEntityByNames(body, ids, 'Restaurante Plaza Nueva')).toBeNull();
     // Le libellé peut être plus long que le nom du lieu.
-    expect(findEntityByNames(body, titles, 'Casa Consistorial')).toEqual({
-      id: 'Q2',
-      title: 'Hôtel de ville de Séville',
-    });
+    expect(findEntityByNames(body, ids, 'Casa Consistorial')).toBe('Q2');
   });
 
-  it('ordre des articles (le plus proche d’abord) ; réponse inattendue : null', () => {
-    const twin = {
+  it('nom traduit : articles ignorés, nom de ville dans une autre langue (« Les Setas de Séville »)', () => {
+    const setas = {
       entities: {
-        Q3: { sitelinks: { frwiki: { title: 'B' } }, labels: { es: { value: 'Plaza Nueva' } } },
-        Q4: { sitelinks: { frwiki: { title: 'A' } }, labels: { es: { value: 'Plaza Nueva' } } },
+        Q3087671: {
+          id: 'Q3087671',
+          labels: { fr: { value: 'Metropol Parasol' }, es: { value: 'Metropol Parasol' } },
+          aliases: {
+            es: [{ value: 'Metrosol Parasol de la Encarnación' }, { value: 'Setas de Sevilla' }],
+          },
+        },
       },
     };
-    expect(findEntityByNames(twin, ['A', 'B'], 'Plaza Nueva')).toEqual({ id: 'Q4', title: 'A' });
-    expect(findEntityByNames(null, titles, 'Plaza Nueva')).toBeNull();
-    expect(findEntityByNames({ entities: [] }, titles, 'Plaza Nueva')).toBeNull();
+    expect(findEntityByNames(setas, ['Q3087671'], 'Les Setas de Séville')).toBe('Q3087671');
+    // « dos » (deux, en espagnol) reste un mot utile.
+    const hermanas = { entities: { Q7: { labels: { es: { value: 'Plaza de las Hermanas' } } } } };
+    expect(findEntityByNames(hermanas, ['Q7'], 'Plaza de las Dos Hermanas')).toBeNull();
+    // Deux mots différents ne sont pas une simple variante d'écriture.
+    expect(findEntityByNames(setas, ['Q3087671'], 'Les Setas de Grenade')).toBeNull();
+  });
+
+  it('nom composé (« A - B », « A (B) ») : chaque partie doit désigner la même entité', () => {
+    const parasol = {
+      entities: {
+        Q5: {
+          labels: { fr: { value: 'Metropol Parasol' } },
+          aliases: { es: [{ value: 'Setas de Sevilla' }] },
+        },
+      },
+    };
+    expect(findEntityByNames(parasol, ['Q5'], 'Setas de Sevilla - Metropol Parasol')).toBe('Q5');
+    expect(findEntityByNames(parasol, ['Q5'], 'Metropol Parasol (Las Setas)')).toBe('Q5');
+    // Commerce suivi de son emplacement : jamais la fiche du lieu voisin.
+    const plaza = { entities: { Q1: { labels: { es: { value: 'Plaza Nueva' } } } } };
+    expect(findEntityByNames(plaza, ['Q1'], 'Hotel Inglaterra (Plaza Nueva)')).toBeNull();
+    expect(findEntityByNames(plaza, ['Q1'], 'Starbucks - Plaza Nueva')).toBeNull();
+    // Partie d'un seul mot : jamais rapprochée seule.
+    const city = { entities: { Q6: { labels: { es: { value: 'Sevilla' } } } } };
+    expect(findEntityByNames(city, ['Q6'], 'Hotel Plaza Nueva - Sevilla')).toBeNull();
+  });
+
+  it('ordre des entités (la plus proche d’abord) ; réponse inattendue : null', () => {
+    const twin = {
+      entities: {
+        Q3: { labels: { es: { value: 'Plaza Nueva' } } },
+        Q4: { labels: { es: { value: 'Plaza Nueva' } } },
+      },
+    };
+    expect(findEntityByNames(twin, ['Q4', 'Q3'], 'Plaza Nueva')).toBe('Q4');
+    expect(findEntityByNames(twin, ['Q9', 'Q3'], 'Plaza Nueva')).toBe('Q3');
+    expect(findEntityByNames(null, ids, 'Plaza Nueva')).toBeNull();
+    expect(findEntityByNames({ entities: [] }, ids, 'Plaza Nueva')).toBeNull();
+  });
+});
+
+describe('parseWikidataGeosearch', () => {
+  it('identifiants des entités proches, de la plus proche à la plus lointaine, sans doublon', () => {
+    const body = {
+      query: {
+        geosearch: [
+          { title: 'Q3087671', dist: 18.4 },
+          { title: 'Q5697381', dist: 18.1 },
+          { title: 'Q3087671', dist: 30 },
+          { title: 'Lexeme:L1', dist: 5 },
+          { title: 'Q7', dist: 'loin' },
+        ],
+      },
+    };
+    expect(parseWikidataGeosearch(body)).toEqual(['Q5697381', 'Q3087671']);
+    expect(parseWikidataGeosearch(null)).toEqual([]);
+    expect(parseWikidataGeosearch({ query: {} })).toEqual([]);
   });
 });
 

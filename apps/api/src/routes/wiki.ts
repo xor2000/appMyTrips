@@ -20,14 +20,18 @@ import { parsePoint } from './shared';
 
 /** Rayon des articles proches affichés (« À voir autour »). */
 const NEARBY_RADIUS_M = 1000;
-/** Rayon dans lequel un article est rapproché d'un lieu par son nom. */
+/** Rayon dans lequel un article ou une entité est rapproché d'un lieu par son nom. */
 const MATCH_RADIUS_M = 300;
+/** Entités Wikidata examinées autour du lieu (les plus proches), au plus. */
+const MATCH_ENTITIES = 30;
 const NEARBY_COUNT = 5;
 
 /**
- * Article et entité d'un lieu sans référence, par son nom, dans les articles à moins de 300 m :
- * d'abord les titres français, puis les libellés et alias Wikidata de toutes les langues (nom local
- * « Plaza Nueva » face au titre « Place Neuve (Séville) »). Renvoie aussi les articles proches.
+ * Article et entité d'un lieu sans référence, par son nom, à moins de 300 m : d'abord les titres
+ * des articles français proches, puis les libellés et alias, dans toutes les langues, des entités
+ * Wikidata proches (« Plaza Nueva » face au titre « Place Neuve (Séville) », « Les Setas de
+ * Séville » face à « Metropol Parasol », entités sans article français). Renvoie aussi les
+ * articles proches, et `failed` quand la recherche Wikidata a échoué (réponse à ne pas garder).
  */
 async function findByName(
   wiki: WikiClient,
@@ -37,24 +41,28 @@ async function findByName(
   around: NearbyArticle[];
   article: WikiArticle | null;
   entity: WikidataEntity | null;
+  failed: boolean;
 }> {
   const around = await wiki.nearby('fr', point, NEARBY_RADIUS_M);
   const close = around.filter((a) => a.distanceM <= MATCH_RADIUS_M);
   const title = findArticleByName(close, name);
   if (title) {
     const article = { lang: 'fr', title };
-    return { around, article, entity: await wiki.entity(article) };
+    return { around, article, entity: await wiki.entity(article), failed: false };
   }
-  const titles = close.map((a) => a.title);
-  // Complément : son échec ne fait pas échouer la fiche.
-  const names = await wiki.namesOf(titles).catch(() => null);
-  const found = findEntityByNames(names, titles, name);
-  if (!found) return { around, article: null, entity: null };
-  return {
-    around,
-    article: { lang: 'fr', title: found.title },
-    entity: await wiki.entity({ wikidata: found.id }),
-  };
+  // Complément : son échec ne fait pas échouer la fiche (mais elle n'est pas gardée).
+  let ids: string[];
+  let names: unknown;
+  try {
+    ids = await wiki.nearbyEntities(point, MATCH_RADIUS_M, MATCH_ENTITIES);
+    names = await wiki.namesOf(ids);
+  } catch {
+    return { around, article: null, entity: null, failed: true };
+  }
+  const found = findEntityByNames(names, ids, name);
+  if (!found) return { around, article: null, entity: null, failed: false };
+  const entity = await wiki.entity({ wikidata: found });
+  return { around, article: entity?.article ?? null, entity, failed: false };
 }
 
 /** Informations Wikipédia et Wikidata sur un lieu (« À propos »). */
@@ -88,6 +96,7 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
       let article: WikiArticle | null = null;
       let around: NearbyArticle[] = [];
       let historyFailed = false;
+      let searchFailed = false;
       if (ref) {
         // Entité d'abord : son point (sinon celui fourni) centre les articles proches.
         entity = await wiki.entity(ref);
@@ -113,6 +122,7 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
           findByName(wiki, point, name),
         ]);
         around = byName.around;
+        searchFailed = byName.failed && !osmEntity;
         if (osmEntity) {
           entity = osmEntity;
           article = osmEntity.article;
@@ -156,9 +166,9 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
         history,
       };
       // Gardée un jour par le navigateur, sauf une réponse vide (ni entité ni article proche) ou
-      // incomplète (texte de l'article en échec) : souvent un service Wikimedia momentanément
-      // muet, qui laisserait la fiche vide ou sans histoire 24 h.
-      const empty = (!about.wikidata && about.nearby.length === 0) || historyFailed;
+      // incomplète (texte de l'article ou recherche des entités proches en échec) : souvent un
+      // service Wikimedia momentanément muet, qui laisserait la fiche vide ou sans histoire 24 h.
+      const empty = (!about.wikidata && about.nearby.length === 0) || historyFailed || searchFailed;
       c.header('cache-control', empty ? 'no-store' : 'private, max-age=86400');
       return c.json(about);
     } catch {
