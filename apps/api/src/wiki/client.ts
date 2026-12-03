@@ -6,6 +6,7 @@ import {
   parseGeosearch,
   parseHistorySection,
   parseWikidataEntity,
+  parseWikidataGeosearch,
   parseWikidataLabels,
   parseWikivoyageGuides,
   wikipediaArticleUrl,
@@ -17,7 +18,7 @@ import {
   type WikiSummary,
 } from '@mytrips/core';
 import type { Bindings } from '../env';
-import { USER_AGENT } from '../poi/providers';
+import { contactUserAgent } from '../poi/providers';
 
 const DEFAULT_WIKIPEDIA_URL = 'https://{lang}.wikipedia.org';
 const DEFAULT_WIKIDATA_URL = 'https://www.wikidata.org';
@@ -31,9 +32,10 @@ const THUMB_WIDTH = 480;
 const COMMONS_TIMEOUT_MS = 5000;
 /** Délai du texte de l'article (section « Histoire ») : un complément. */
 const HISTORY_TIMEOUT_MS = 3000;
+/** Délai de la recherche des entités proches et de leurs libellés : un complément. */
+const SEARCH_TIMEOUT_MS = 4000;
 /** Délai d'une requête SPARQL (le service coupe lui-même à 60 s). */
 const SPARQL_TIMEOUT_MS = 25_000;
-const HEADERS = { 'user-agent': USER_AGENT, accept: 'application/json' };
 
 /**
  * Accès à Wikipédia et Wikidata depuis le Worker. Les URL de base sont configurables
@@ -46,11 +48,17 @@ export class WikiClient {
   private readonly wikidata: string;
   private readonly sparqlUrl: string;
   private readonly commons: string;
+  /** En-têtes de chaque appel : User-Agent avec contact (palier « identifié » de Wikimedia). */
+  private readonly headers: Record<string, string>;
 
   constructor(
     private readonly fetchImpl: typeof fetch,
-    env: Pick<Bindings, 'WIKIPEDIA_URL' | 'WIKIDATA_URL' | 'WIKIDATA_SPARQL_URL' | 'COMMONS_URL'>,
+    env: Pick<
+      Bindings,
+      'WIKIPEDIA_URL' | 'WIKIDATA_URL' | 'WIKIDATA_SPARQL_URL' | 'COMMONS_URL' | 'CONTACT_URL'
+    >,
   ) {
+    this.headers = { 'user-agent': contactUserAgent(env), accept: 'application/json' };
     this.commons = (env.COMMONS_URL ?? DEFAULT_COMMONS_URL).replace(/\/+$/, '');
     this.wikipedia = (env.WIKIPEDIA_URL ?? DEFAULT_WIKIPEDIA_URL).replace(/\/+$/, '');
     this.wikidata = (env.WIKIDATA_URL ?? DEFAULT_WIKIDATA_URL).replace(/\/+$/, '');
@@ -61,7 +69,7 @@ export class WikiClient {
   async sparql(query: string): Promise<unknown> {
     const params = new URLSearchParams({ query, format: 'json' }).toString();
     const res = await this.fetchImpl(`${this.sparqlUrl}?${params}`, {
-      headers: { ...HEADERS, accept: 'application/sparql-results+json' },
+      headers: { ...this.headers, accept: 'application/sparql-results+json' },
       signal: AbortSignal.timeout(SPARQL_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`SPARQL ${res.status}`);
@@ -74,16 +82,22 @@ export class WikiClient {
 
   private async getJson(url: string, timeoutMs?: number): Promise<unknown> {
     const res = await this.fetchImpl(url, {
-      headers: HEADERS,
+      headers: this.headers,
       ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
     });
     if (!res.ok) throw new Error(`Wikimedia ${res.status}`);
-    return res.json();
+    const body: unknown = await res.json();
+    // MediaWiki répond à ses erreurs (dont la limite de débit) en HTTP 200, avec une clé `error` :
+    // lue comme une réponse vide, elle donnerait une fiche sans entité, gardée un jour.
+    if (typeof body === 'object' && body !== null && 'error' in body) {
+      throw new Error('Wikimedia : erreur de l’API');
+    }
+    return body;
   }
 
-  private wikidataApi(params: Record<string, string>) {
+  private wikidataApi(params: Record<string, string>, timeoutMs?: number) {
     const query = new URLSearchParams({ ...params, format: 'json' }).toString();
-    return this.getJson(`${this.wikidata}/w/api.php?${query}`);
+    return this.getJson(`${this.wikidata}/w/api.php?${query}`, timeoutMs);
   }
 
   /** Entité Wikidata par identifiant, ou par article (`langue:titre`). */
@@ -102,18 +116,43 @@ export class WikiClient {
   }
 
   /**
-   * Entités des articles français `titles` (au plus 50), avec leurs libellés et alias dans toutes
-   * les langues : réponse brute de `wbgetentities`, lue par `findEntityByNames`.
+   * Entités Wikidata ayant des coordonnées autour d'un point (`list=geosearch` de Wikidata), de la
+   * plus proche à la plus lointaine : indépendant des articles, donc aussi les entités sans article
+   * français.
    */
-  async namesOf(titles: string[]): Promise<unknown> {
-    if (titles.length === 0) return null;
-    return this.wikidataApi({
-      action: 'wbgetentities',
-      sites: 'frwiki',
-      titles: titles.slice(0, 50).join('|'),
-      props: 'labels|aliases|sitelinks',
-      sitefilter: 'frwiki',
-    });
+  async nearbyEntities(
+    point: { lat: number; lng: number },
+    radiusM: number,
+    limit: number,
+  ): Promise<string[]> {
+    return parseWikidataGeosearch(
+      await this.wikidataApi(
+        {
+          action: 'query',
+          list: 'geosearch',
+          gscoord: `${point.lat}|${point.lng}`,
+          gsradius: String(radiusM),
+          gslimit: String(limit),
+        },
+        SEARCH_TIMEOUT_MS,
+      ),
+    );
+  }
+
+  /**
+   * Libellés et alias, dans toutes les langues, d'au plus 50 entités : réponse brute de
+   * `wbgetentities`, lue par `findEntityByNames`.
+   */
+  async namesOf(ids: string[]): Promise<unknown> {
+    if (ids.length === 0) return null;
+    return this.wikidataApi(
+      {
+        action: 'wbgetentities',
+        ids: ids.slice(0, 50).join('|'),
+        props: 'labels|aliases',
+      },
+      SEARCH_TIMEOUT_MS,
+    );
   }
 
   /** Libellés (français, sinon anglais) et guides Wikivoyage d'au plus 50 entités, en un appel. */
@@ -174,7 +213,7 @@ export class WikiClient {
     const path = encodeURIComponent(article.title.replace(/ /g, '_'));
     const res = await this.fetchImpl(
       `${this.wikipediaBase(article.lang)}/api/rest_v1/page/summary/${path}`,
-      { headers: HEADERS },
+      { headers: this.headers },
     );
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`Wikipédia ${res.status}`);

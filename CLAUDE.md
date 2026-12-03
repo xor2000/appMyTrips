@@ -148,6 +148,11 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - **Ajout d'un trajet (timeline « Liste »)** : sans trajet, la barre « + trajet » est masquée et
   sans `pointer-events` hors survol. En e2e, survoler la tuile (`tile.hover()`) avant de cliquer un
   mode, sinon le clic n'atteint jamais le bouton.
+- **Wikimedia (Wikipédia, Wikidata, Commons)** : User-Agent avec contact obligatoire
+  (`contactUserAgent` de `poi/providers.ts`, `CONTACT_URL`), sinon palier « non identifié » de
+  10 requêtes par minute et par IP (partagées avec les autres Workers) : 429 et fiches vides.
+  MediaWiki renvoie ses erreurs (limite de débit…) en **HTTP 200** avec une clé `error` :
+  `getJson` de `wiki/client.ts` les traite comme un échec, jamais comme une réponse vide.
 - **Réponses d'API mises en cache par le navigateur** (`cache-control: max-age`, ex.
   `/api/wiki/about` 24 h) : après un déploiement, le front peut recevoir une réponse de la version
   précédente. Tout champ ajouté à une telle réponse doit recevoir une valeur par défaut côté client

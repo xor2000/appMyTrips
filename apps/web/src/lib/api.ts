@@ -521,7 +521,7 @@ export async function placeAbout(query: AboutQuery, fetcher: Fetcher = fetch): P
   return { ...ABOUT_DEFAULTS, ...about };
 }
 
-const ABOUT_VERSION = '3';
+const ABOUT_VERSION = '4';
 
 const ABOUT_DEFAULTS: PlaceAbout = {
   wikidata: null,

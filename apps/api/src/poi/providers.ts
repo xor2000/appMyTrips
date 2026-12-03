@@ -12,6 +12,16 @@ import type { Bindings } from '../env';
 /** Identification demandée par les politiques d'usage d'Overpass et Wikipédia (sans donnée personnelle). */
 export const USER_AGENT = 'MyTrips/0.1 (application personnelle de carnet de voyage)';
 
+/**
+ * User-Agent avec un moyen de contact : `CONTACT_URL` (URL du projet), sans donnée personnelle.
+ * Exigé par Transitous ; pour Wikimedia, un User-Agent sans contact place les requêtes dans le
+ * palier « non identifié » (10 par minute et par IP, partagées avec les autres Workers), d'où des
+ * réponses 429 et des fiches vides.
+ */
+export function contactUserAgent(env: Pick<Bindings, 'CONTACT_URL'>): string {
+  return env.CONTACT_URL ? `MyTrips/0.1 (+${env.CONTACT_URL})` : USER_AGENT;
+}
+
 const DEFAULT_OVERPASS_URLS = [
   'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',

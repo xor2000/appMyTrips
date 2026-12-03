@@ -54,6 +54,9 @@ const NEARBY = {
   },
 };
 
+/** Entités Wikidata autour d'un point (`list=geosearch` de Wikidata) : aucune par défaut. */
+const NO_ITEMS = { query: { geosearch: [] } };
+
 const EXTRACT = {
   query: {
     pages: {
@@ -68,10 +71,11 @@ const EXTRACT = {
 
 /** Wikidata, Wikipédia (résumé, texte et geosearch) aux adresses réelles par défaut. */
 function wikimedia(
-  overrides: Partial<Record<'entity' | 'labels' | 'geo' | 'extract', unknown>> = {},
+  overrides: Partial<Record<'entity' | 'labels' | 'geo' | 'extract' | 'items', unknown>> = {},
 ) {
   return fakeFetch((url) => {
     if (url.hostname === 'www.wikidata.org') {
+      if (url.searchParams.get('list') === 'geosearch') return json(overrides.items ?? NO_ITEMS);
       return json(
         url.searchParams.get('props')?.startsWith('labels')
           ? (overrides.labels ?? LABELS)
@@ -186,6 +190,7 @@ describe('GET /api/wiki/about', () => {
     expect(res.status).toBe(200);
     expect(res.body.wikidata).toBe('Q123');
     expect(res.body.summary.title).toBe('Basilique de Fourvière');
+    // Titre français trouvé : ni recherche d'entités proches sur Wikidata, ni libellés.
     expect(fetcher.mock.calls.filter(([u]) => u.includes('list=geosearch'))).toHaveLength(1);
   });
 
@@ -215,12 +220,12 @@ describe('GET /api/wiki/about', () => {
     expect(res.body.summary).toBeNull();
     expect(res.body.facts).toBeNull();
     expect(res.body.nearby).toHaveLength(3);
-    // Seul appel à Wikidata : les libellés des articles proches (aucun ne correspond).
+    // Seul appel à Wikidata : les entités proches (aucune ici, donc pas de libellés à lire).
     const wikidata = fetcher.mock.calls
       .map(([u]) => new URL(u))
       .filter((u) => u.hostname === 'www.wikidata.org');
     expect(wikidata).toHaveLength(1);
-    expect(wikidata[0]!.searchParams.get('sites')).toBe('frwiki');
+    expect(wikidata[0]!.searchParams.get('list')).toBe('geosearch');
   });
 
   describe('nom local (lieu à l’étranger)', () => {
@@ -244,17 +249,27 @@ describe('GET /api/wiki/about', () => {
         },
       },
     };
+    // Entités Wikidata autour du point (la plus proche d'abord) et leurs libellés.
+    const PLAZA_ITEMS = {
+      query: {
+        geosearch: [
+          { title: 'Q10', dist: 120 },
+          { title: 'Q9', dist: 35 },
+          { title: 'Q11', dist: 80 },
+        ],
+      },
+    };
     const PLAZA_NAMES = {
       entities: {
-        Q9: {
-          id: 'Q9',
-          sitelinks: { frwiki: { title: 'Place Neuve (Séville)' } },
-          labels: { es: { language: 'es', value: 'Plaza Nueva' } },
-        },
+        Q9: { id: 'Q9', labels: { es: { language: 'es', value: 'Plaza Nueva' } } },
         Q10: {
           id: 'Q10',
-          sitelinks: { frwiki: { title: 'Hôtel de ville de Séville' } },
           labels: { es: { language: 'es', value: 'Casa Consistorial de Sevilla' } },
+        },
+        Q11: {
+          id: 'Q11',
+          labels: { fr: { value: 'Metropol Parasol' } },
+          aliases: { es: [{ value: 'Setas de Sevilla' }] },
         },
       },
     };
@@ -269,9 +284,8 @@ describe('GET /api/wiki/about', () => {
       return fakeFetch((url) => {
         if (isOverpass(url)) return json({ elements: osmTags ? [{ tags: osmTags }] : [] });
         if (url.hostname === 'www.wikidata.org') {
-          if (url.searchParams.get('props') === 'labels|aliases|sitelinks') {
-            return json(PLAZA_NAMES);
-          }
+          if (url.searchParams.get('list') === 'geosearch') return json(PLAZA_ITEMS);
+          if (url.searchParams.get('props') === 'labels|aliases') return json(PLAZA_NAMES);
           if (url.searchParams.get('ids') === 'Q999') {
             return json({ entities: { Q999: { id: 'Q999', missing: '' } } });
           }
@@ -285,7 +299,7 @@ describe('GET /api/wiki/about', () => {
     }
     const query = `name=${encodeURIComponent('Plaza Nueva')}&lat=37.389&lng=-5.995`;
 
-    it('libellés Wikidata dans toutes les langues des articles proches (300 m)', async () => {
+    it('libellés Wikidata, toutes langues, des entités à moins de 300 m (pas seulement des articles français)', async () => {
       const fetcher = seville();
       const res = await wikiCaller(fetcher)(ALICE, 'GET', `/api/wiki/about?${query}`);
       expect(res.status).toBe(200);
@@ -295,15 +309,44 @@ describe('GET /api/wiki/about', () => {
         'Hôtel de ville de Séville',
         'Cathédrale de Séville',
       ]);
-      const names = fetcher.mock.calls
-        .map(([u]) => new URL(u))
-        .find((u) => u.hostname === 'www.wikidata.org' && u.searchParams.get('titles'));
-      // Articles à moins de 300 m seulement, libellés et alias de toutes les langues.
-      expect(names?.searchParams.get('titles')).toBe(
-        'Place Neuve (Séville)|Hôtel de ville de Séville',
+      const urls = fetcher.mock.calls.map(([u]) => new URL(u));
+      const items = urls.find(
+        (u) => u.hostname === 'www.wikidata.org' && u.searchParams.get('list') === 'geosearch',
       );
-      expect(names?.searchParams.get('props')).toBe('labels|aliases|sitelinks');
+      expect(items?.searchParams.get('gscoord')).toBe('37.389|-5.995');
+      expect(items?.searchParams.get('gsradius')).toBe('300');
+      const names = urls.find(
+        (u) =>
+          u.hostname === 'www.wikidata.org' && u.searchParams.get('props') === 'labels|aliases',
+      );
+      // Entités de la plus proche à la plus lointaine, libellés et alias de toutes les langues.
+      expect(names?.searchParams.get('ids')).toBe('Q9|Q11|Q10');
       expect(names?.searchParams.get('languages')).toBeNull();
+      // Entité retrouvée par son identifiant (son article français en découle).
+      expect(
+        urls.some(
+          (u) =>
+            u.searchParams.get('ids') === 'Q9' &&
+            !u.searchParams.get('props')?.startsWith('labels'),
+        ),
+      ).toBe(true);
+    });
+
+    it('« Les Setas de Séville » : entité d’un alias espagnol, sans article de même nom', async () => {
+      const fetcher = seville();
+      const res = await wikiCaller(fetcher)(
+        ALICE,
+        'GET',
+        `/api/wiki/about?name=${encodeURIComponent('Les Setas de Séville')}&lat=37.389&lng=-5.995`,
+      );
+      expect(res.status).toBe(200);
+      const entity = fetcher.mock.calls
+        .map(([u]) => new URL(u))
+        .find(
+          (u) =>
+            u.searchParams.get('ids') === 'Q11' && u.searchParams.get('props') !== 'labels|aliases',
+        );
+      expect(entity).toBeDefined();
     });
 
     it('tag `wikidata` de l’élément OSM : entité prise directement, même sans nom ressemblant', async () => {
@@ -324,7 +367,7 @@ describe('GET /api/wiki/about', () => {
       expect(wikidata.some((u) => u.searchParams.get('ids') === 'Q9')).toBe(true);
     });
 
-    it('libellés Wikidata indisponibles : articles proches renvoyés quand même', async () => {
+    it('libellés Wikidata indisponibles : articles proches renvoyés, réponse non gardée', async () => {
       const fetcher = fakeFetch((url) =>
         url.hostname === 'www.wikidata.org'
           ? json({}, 503)
@@ -336,6 +379,58 @@ describe('GET /api/wiki/about', () => {
       expect(res.status).toBe(200);
       expect(res.body.wikidata).toBeNull();
       expect(res.body.nearby).toHaveLength(3);
+      // Recherche incomplète : la fiche ne doit pas rester sans entité un jour entier.
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    });
+
+    it('libellés des entités proches en erreur (géorecherche réussie) : réponse non gardée', async () => {
+      const fetcher = fakeFetch((url) => {
+        if (url.hostname === 'www.wikidata.org') {
+          if (url.searchParams.get('list') === 'geosearch') return json(PLAZA_ITEMS);
+          return json({}, 503);
+        }
+        return url.pathname === '/w/api.php' ? json(PLAZA_GEO) : json({}, 404);
+      });
+      const res = await wikiCaller(fetcher)(ALICE, 'GET', `/api/wiki/about?${query}`);
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBeNull();
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    });
+
+    it('erreur MediaWiki en HTTP 200 (limite de débit) : échec, jamais « aucune entité » gardé un jour', async () => {
+      const fetcher = fakeFetch((url) => {
+        if (url.hostname === 'www.wikidata.org') {
+          return json({
+            error: { code: 'ratelimited', info: 'You have exceeded your rate limit.' },
+          });
+        }
+        return url.pathname === '/w/api.php' ? json(PLAZA_GEO) : json({}, 404);
+      });
+      const res = await wikiCaller(fetcher)(ALICE, 'GET', `/api/wiki/about?${query}`);
+      expect(res.status).toBe(200);
+      expect(res.body.wikidata).toBeNull();
+      expect(res.body.nearby).toHaveLength(3);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+    });
+
+    it('entité du tag OSM trouvée malgré l’échec de la recherche par le nom : réponse gardée', async () => {
+      const fetcher = fakeFetch((url) => {
+        if (isOverpass(url)) return json({ elements: [{ tags: { wikidata: 'Q9' } }] });
+        if (url.hostname === 'www.wikidata.org') {
+          if (url.searchParams.get('list') === 'geosearch') return json({}, 503);
+          if (url.searchParams.get('props')?.startsWith('labels')) return json({ entities: {} });
+          return json(PLAZA_ENTITY);
+        }
+        if (url.pathname.startsWith('/api/rest_v1/page/summary/')) return json(PLAZA_SUMMARY);
+        return url.pathname === '/w/api.php' ? json(PLAZA_GEO) : json({}, 404);
+      });
+      const res = await wikiCaller(fetcher)(
+        ALICE,
+        'GET',
+        `/api/wiki/about?${query.replace('Plaza%20Nueva', 'Point%20sur%20la%20carte')}&osm=W77`,
+      );
+      expect(res.body.wikidata).toBe('Q9');
+      expect(res.headers.get('cache-control')).toBe('private, max-age=86400');
     });
 
     it('tag OSM invalide, multiple ou périmé : recherche par le nom', async () => {
@@ -399,6 +494,23 @@ describe('GET /api/wiki/about', () => {
       );
       expect(res.body.wikidata).toBe('Q9');
     });
+  });
+
+  it('User-Agent avec un moyen de contact (`CONTACT_URL`) : palier « identifié » de Wikimedia', async () => {
+    const fetcher = wikimedia();
+    await wikiCaller(fetcher, { CONTACT_URL: 'https://example.test/projet' })(
+      ALICE,
+      'GET',
+      `/api/wiki/about?name=${encodeURIComponent('Boulangerie Paul')}&lat=45.76&lng=4.82`,
+    );
+    expect(fetcher.mock.calls.length).toBeGreaterThan(0);
+    // Sans contact, Wikimedia classe les requêtes « non identifiées » (10 par minute et par IP,
+    // partagées avec les autres Workers) : réponses 429, fiche vide.
+    for (const [, init] of fetcher.mock.calls) {
+      expect(new Headers(init.headers).get('user-agent')).toBe(
+        'MyTrips/0.1 (+https://example.test/projet)',
+      );
+    }
   });
 
   it('paramètres invalides : 400', async () => {
