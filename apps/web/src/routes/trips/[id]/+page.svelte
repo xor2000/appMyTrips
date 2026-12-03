@@ -1601,44 +1601,47 @@
           <p class="hours">{dayHoursLabel(d.dayStart ?? trip.dayStart, d.dayEnd ?? trip.dayEnd)}</p>
         </div>
         {#if summary}
-          <DaySummary
-            {summary}
-            {canEdit}
-            opening={openingCounts}
-            onReorganize={() => {
-              selectedDay = d.id;
-              reorganizing = true;
-            }}
-          >
-            {#snippet aside()}
-              <DensitySwitch value={density} onChange={changeDensity}>
-                <!-- Outils du jour dans l'encart : Google My Maps, puis nouveau dossier. -->
-                <MyMapsMenu
-                  buttonClass="tool"
-                  iconSize={14}
-                  onImport={canEdit
-                    ? () => {
+          <!-- Remonté à chaque jour : la barre du temps se redessine (DaySummary). -->
+          {#key d.id}
+            <DaySummary
+              {summary}
+              {canEdit}
+              opening={openingCounts}
+              onReorganize={() => {
+                selectedDay = d.id;
+                reorganizing = true;
+              }}
+            >
+              {#snippet aside()}
+                <DensitySwitch value={density} onChange={changeDensity}>
+                  <!-- Outils du jour dans l'encart : Google My Maps, puis nouveau dossier. -->
+                  <MyMapsMenu
+                    buttonClass="tool"
+                    iconSize={14}
+                    onImport={canEdit
+                      ? () => {
+                          selectedDay = d.id;
+                          adding = { kind: 'import', dayId: d.id };
+                        }
+                      : undefined}
+                    onExport={() => (exporting = { dayId: d.id })}
+                  />
+                  {#if canEdit}
+                    <button
+                      type="button"
+                      class="tool"
+                      aria-label="Nouveau dossier"
+                      title="Nouveau dossier"
+                      onclick={() => {
                         selectedDay = d.id;
-                        adding = { kind: 'import', dayId: d.id };
-                      }
-                    : undefined}
-                  onExport={() => (exporting = { dayId: d.id })}
-                />
-                {#if canEdit}
-                  <button
-                    type="button"
-                    class="tool"
-                    aria-label="Nouveau dossier"
-                    title="Nouveau dossier"
-                    onclick={() => {
-                      selectedDay = d.id;
-                      adding = { kind: 'group', dayId: d.id };
-                    }}><FolderPlus size={14} aria-hidden="true" /></button
-                  >
-                {/if}
-              </DensitySwitch>
-            {/snippet}
-          </DaySummary>
+                        adding = { kind: 'group', dayId: d.id };
+                      }}><FolderPlus size={14} aria-hidden="true" /></button
+                    >
+                  {/if}
+                </DensitySwitch>
+              {/snippet}
+            </DaySummary>
+          {/key}
         {/if}
         {#if d.notes}
           <p class="notes">{d.notes}</p>

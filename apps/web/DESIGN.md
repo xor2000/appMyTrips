@@ -15,6 +15,7 @@ colors:
   ok-voile: '#e2f6ec'
   alerte: '#c77700'
   alerte-voile: '#fff3d6'
+  alerte-forte: '#925f0d'
   danger: '#d23c5a'
   danger-voile: '#fde7ec'
   type-hebergement: '#7b61d1'
@@ -165,8 +166,11 @@ l'essentiel de la couleur ; l'interface autour d'elle reste en retrait.
 L'outil est **dense et efficace** : texte de base à 14 px, lignes d'étape d'une seule ligne,
 pastilles et horaires en chasse fixe, fenêtres compactes. On travaille longtemps sur un même
 voyage, à la souris et au clavier, à 1280 px de large ou sur tablette ; l'écran doit montrer une
-journée entière sans défilement superflu. Rien ne bouge au survol : un état se lit par un liseré
-ou une teinte, pas par un déplacement.
+journée entière sans défilement superflu. Aucun élément ne se déplace au survol : un état se lit par
+un liseré ou une teinte. La vie vient des icônes, qui portent un petit geste propre à leur sens
+(la boussole tourne, l'épingle saute, le véhicule avance, le sablier se retourne, l'ampoule
+s'allume), et de quelques moments choisis : la barre du temps se dessine, un conflit pulse à son
+apparition, l'info-bulle se pose sur son lieu.
 
 Anti-référence confirmée : les **couleurs vives en décor** (l'ancien thème « Pastel ludique »,
 retiré). La couleur informe ; elle ne décore pas.
@@ -214,6 +218,8 @@ Palette neutre gris-vert, une sarcelle d'interface, et des teintes de repérage 
 - **Filet** (`filet`) : bordures de cartes, de champs, séparateurs.
 - **États** : `ok` / `ok-voile` (temps libre, ouvert), `alerte` / `alerte-voile` (horaire dépassé,
   trajet forcé), `danger` / `danger-voile` (conflit, fermé, suppression, erreur de saisie).
+  **Ambre fort** (`alerte-forte`, `--warn-strong`) : texte sur `alerte-voile` et fond des boutons
+  à texte blanc (bandeau d'alerte du jour) ; l'ambre vif seul n'atteint pas 4,5:1 en petit corps.
 
 ### Named Rules
 
@@ -379,6 +385,10 @@ du libellé) toujours à la même place.
 - **Do** écrire heures, durées et distances en JetBrains Mono.
 - **Do** garder la densité : 14 px de base, contrôles de 36 px, une ligne par étape.
 - **Do** respecter `prefers-reduced-motion` : animations et transitions ramenées à 0,01 ms.
+- **Do** confier le geste du survol à l'icône (`--dur-pop`, `--ease-pop`, 260 ms à léger
+  dépassement), jamais à la carte ou au bouton qui la porte.
+- **Do** animer le contenu d'une info-bulle MapLibre, jamais son conteneur (positionné par un
+  `transform` en ligne).
 - **Do** dessiner les illustrations uniquement avec les variables `--illu-*`.
 
 ### Don't:

@@ -241,4 +241,13 @@
     padding: 0 4px;
     font-size: 11.5px;
   }
+
+  /* Tuiles d'action : l'icône se soulève au survol (la tuile reste en place). */
+  .actions.tiles .btn > :global(svg) {
+    transition: transform var(--dur-pop) var(--ease-pop);
+  }
+
+  .actions.tiles .btn:hover:not(:disabled) > :global(svg) {
+    transform: translateY(-2px) scale(1.12);
+  }
 </style>

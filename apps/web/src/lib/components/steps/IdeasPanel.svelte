@@ -50,6 +50,13 @@
     ),
   );
 
+  /** État vide : en lecture seule, rien à faire, donc pas de consigne. */
+  const emptyText = $derived(
+    canEdit
+      ? 'Aucune idée pour l’instant. Notez ici les lieux à voir, puis glissez-les dans un jour.'
+      : 'Aucune idée pour l’instant.',
+  );
+
   const rootId = (r: Step | GroupItem) => ('group' in r ? r.group.id : r.id);
   /** Les idées n'ont pas de numéro sur la carte. */
   const NO_LABELS = new Map<string, string>();
@@ -61,16 +68,15 @@
 
 <section class="ideas" aria-labelledby="ideas-title">
   <header>
-    <h3 id="ideas-title"><Lightbulb size={16} /> Idées</h3>
+    <h3 id="ideas-title"><Lightbulb size={16} aria-hidden="true" /> Idées</h3>
     <div class="tools">
       <MyMapsMenu
-        buttonClass="icon-btn add"
         iconSize={17}
         onImport={canEdit ? onImport : undefined}
         {onExport}
       />{#if canEdit}<button
           type="button"
-          class="icon-btn add"
+          class="icon-btn"
           aria-label="Nouveau dossier d’idées"
           title="Nouveau dossier d’idées"
           onclick={onAddGroup}><FolderPlus size={17} aria-hidden="true" /></button
@@ -78,9 +84,7 @@
     </div>
   </header>
   {#if roots.length === 0}
-    <p class="empty">
-      Aucune idée pour l’instant. Note ici les lieux à voir, puis glisse-les dans un jour.
-    </p>
+    <p class="empty">{emptyText}</p>
   {/if}
   <div class="list" role="list">
     {#each roots as root, i (rootId(root))}
@@ -147,12 +151,26 @@
     font-size: 16px;
   }
 
+  /* L'ampoule s'allume quand on survole les idées. */
+  h3 > :global(svg) {
+    transition:
+      color var(--dur-pop),
+      transform var(--dur-pop) var(--ease-pop);
+  }
+
+  .ideas:hover h3 > :global(svg) {
+    color: var(--warn);
+    fill: color-mix(in srgb, var(--warn) 30%, transparent);
+    transform: rotate(-12deg);
+  }
+
   .tools {
     display: flex;
     gap: var(--space-1);
   }
 
-  .add {
+  /* Les deux boutons de l'en-tête (celui de MyMapsMenu compris, d'où :global) : 30 px, alignés. */
+  .tools :global(.icon-btn) {
     width: 30px;
     height: 30px;
   }

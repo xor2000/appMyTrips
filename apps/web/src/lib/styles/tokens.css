@@ -20,4 +20,14 @@
   --space-4: 16px;
   --space-6: 24px;
   --space-8: 32px;
+
+  /*
+   * Mouvement : micro-interactions des icônes (boussole, épingle, véhicule…). Les éléments eux-mêmes
+   * ne bougent jamais ; seul un enfant (l'icône) s'anime. Mouvement réduit : global.css.
+   */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* Léger dépassement, réservé aux icônes (jamais aux cartes ni aux fenêtres). */
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --dur-fast: 150ms;
+  --dur-pop: 260ms;
 }

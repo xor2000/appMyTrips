@@ -1261,22 +1261,34 @@
          lieu, Ajouter un lieu, Zone. -->
     <div class="tools">
       {#if onToggleExplore}
-        <button type="button" class="tool" aria-pressed={exploring} onclick={onToggleExplore}>
+        <button
+          type="button"
+          class="tool"
+          data-tool="explore"
+          aria-pressed={exploring}
+          onclick={onToggleExplore}
+        >
           <Compass size={15} />Explorer la zone
         </button>
       {/if}
       {#if onToggleSearch}
-        <button type="button" class="tool" aria-pressed={searching} onclick={onToggleSearch}>
+        <button
+          type="button"
+          class="tool"
+          data-tool="search"
+          aria-pressed={searching}
+          onclick={onToggleSearch}
+        >
           <Search size={15} />Rechercher un lieu
         </button>
       {/if}
       {#if onAddPlace && !placing}
-        <button type="button" class="tool" onclick={onAddPlace}>
+        <button type="button" class="tool" data-tool="add" onclick={onAddPlace}>
           <MapPin size={15} />Ajouter un lieu
         </button>
       {/if}
       {#if onAddZone && !placing}
-        <button type="button" class="tool" onclick={onAddZone}>
+        <button type="button" class="tool" data-tool="zone" onclick={onAddZone}>
           <Pentagon size={15} />Zone
         </button>
       {/if}
@@ -1386,15 +1398,45 @@
     color: var(--muted);
     font: 600 12px var(--font-display);
     cursor: pointer;
+    transition:
+      background-color var(--dur-fast),
+      color var(--dur-fast);
   }
 
   .tool:hover {
+    background: var(--surface-2);
     color: var(--fg);
   }
 
   .tool[aria-pressed='true'] {
     background: var(--accent-soft);
     color: var(--accent-strong);
+  }
+
+  /*
+   * Chaque outil a son geste, porté par l'icône (le bouton ne bouge pas) : la boussole cherche le
+   * nord, la loupe s'incline, l'épingle saute, le pentagone tourne d'un cinquième de tour.
+   */
+  .tool :global(svg) {
+    flex: none;
+    transition: transform var(--dur-pop) var(--ease-pop);
+  }
+
+  .tool[data-tool='explore']:hover :global(svg),
+  .tool[data-tool='explore'][aria-pressed='true'] :global(svg) {
+    transform: rotate(90deg);
+  }
+
+  .tool[data-tool='search']:hover :global(svg) {
+    transform: rotate(-14deg) scale(1.12);
+  }
+
+  .tool[data-tool='add']:hover :global(svg) {
+    transform: translateY(-2px);
+  }
+
+  .tool[data-tool='zone']:hover :global(svg) {
+    transform: rotate(72deg);
   }
 
   /* Marqueurs créés par MapLibre hors du composant : styles globaux. */
@@ -1481,6 +1523,31 @@
     background: var(--surface);
     box-shadow: var(--shadow-window);
     font-family: var(--font-body);
+    /* Apparition : la fiche se pose sur son lieu. Le contenu s'anime, jamais le conteneur, que
+       MapLibre positionne par un `transform` en ligne. */
+    transform-origin: 50% 100%;
+    animation: popup-in 0.2s var(--ease-out);
+  }
+
+  :global(.map-popup.maplibregl-popup-anchor-top .maplibregl-popup-content) {
+    transform-origin: 50% 0;
+  }
+
+  :global(.map-popup .maplibregl-popup-tip) {
+    animation: popup-tip-in 0.2s var(--ease-out);
+  }
+
+  @keyframes -global-popup-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.97);
+    }
+  }
+
+  @keyframes -global-popup-tip-in {
+    from {
+      opacity: 0;
+    }
   }
 
   :global(.map-popup .maplibregl-popup-close-button) {

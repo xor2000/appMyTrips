@@ -78,6 +78,41 @@
     };
   });
 
+  let root = $state<HTMLDivElement>();
+
+  /**
+   * Onglets au clavier (motif ARIA des onglets, activation manuelle) : un seul arrêt de tabulation,
+   * l'onglet sélectionné ; flèches, Début et Fin déplacent le focus, Entrée ou Espace choisissent.
+   */
+  function onKeydown(event: KeyboardEvent) {
+    if (!root) return;
+    const tabs = [...root.querySelectorAll<HTMLElement>('[role="tab"]')];
+    const index = tabs.indexOf(document.activeElement as HTMLElement);
+    if (index < 0) return;
+    const target = {
+      ArrowRight: index + 1,
+      ArrowLeft: index - 1,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    const tab = tabs[(target + tabs.length) % tabs.length];
+    tab?.focus();
+    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
+
+  // Le jour sélectionné (au chargement, ou choisi ailleurs) reste visible dans les jours qui
+  // défilent.
+  $effect(() => {
+    const id = selected;
+    if (!root) return;
+    const tab = root.querySelector<HTMLElement>(
+      id === null ? '[role="tab"].all' : `[role="tab"][data-day="${CSS.escape(id)}"]`,
+    );
+    tab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  });
+
   function onDragOver(event: DragEvent, dayId: string) {
     if (!onDropStep || !drag.stepId) return;
     event.preventDefault();
@@ -92,12 +127,20 @@
   }
 </script>
 
-<div class="tabs" role="tablist" aria-label="Jours du voyage">
+<div
+  class="tabs"
+  role="tablist"
+  aria-label="Jours du voyage"
+  tabindex="-1"
+  bind:this={root}
+  onkeydown={onKeydown}
+>
   <button
     type="button"
     role="tab"
     class="tab all"
     aria-selected={selected === null}
+    tabindex={selected === null ? 0 : -1}
     onclick={() => onSelect(null)}
     ><b>Tout le voyage</b>{#if period}<span>{period}</span>{/if}</button
   >
@@ -122,7 +165,9 @@
         role="tab"
         class="tab"
         class:over={over === day.id}
+        data-day={day.id}
         aria-selected={selected === day.id}
+        tabindex={selected === day.id ? 0 : -1}
         onclick={() => onSelect(day.id)}
         ondragover={(e) => onDragOver(e, day.id)}
         ondragleave={() => (over = null)}
@@ -212,6 +257,34 @@
     font-size: 12px;
     line-height: 1.25;
     cursor: pointer;
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+
+  .tab:hover:not([aria-selected='true']) {
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+  }
+
+  /* Pastille d'alerte : une pulsation douce à son apparition. */
+  .alert {
+    animation: alert-pop var(--dur-pop) var(--ease-pop);
+  }
+
+  @keyframes alert-pop {
+    from {
+      transform: scale(0);
+    }
+  }
+
+  /*
+   * Focus à l'intérieur de l'onglet : un contour extérieur serait rogné par le défilement des
+   * jours. Liseré clair sous le contour, visible aussi sur l'onglet sélectionné (sarcelle).
+   */
+  .tab:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+    box-shadow: inset 0 0 0 4px var(--surface);
   }
 
   .tab b {
