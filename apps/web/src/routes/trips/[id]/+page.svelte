@@ -120,6 +120,7 @@
   import { forgetLastTrip, saveLastTrip, summaryFromSnapshot } from '#lib/home.ts';
   import { removeTrip, upsertTrip } from '#lib/trips/tripList.svelte.ts';
   import { buildDayViews } from '#lib/trips/dayViews.ts';
+  import { registerTools, webMcpSupported } from '#lib/webmcp/modelContext.ts';
   import Redo2 from 'lucide-svelte/icons/redo-2';
   import Share2 from 'lucide-svelte/icons/share-2';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
@@ -453,8 +454,11 @@
     load();
   });
 
-  /** Applique une modification ; sur conflit de version, recharge le voyage et prévient. */
-  function apply(action: () => Promise<TripSnapshot | void>) {
+  /**
+   * Applique une modification ; sur conflit de version, recharge le voyage, prévient et renvoie
+   * false (rien n'a été enregistré).
+   */
+  function apply(action: () => Promise<TripSnapshot | void>): Promise<boolean> {
     // Écritures en file : chacune part avec la version du voyage laissée par la précédente.
     return writes(async () => {
       try {
@@ -465,6 +469,7 @@
         const after = new Set(snapshot.legs.map((l) => l.id));
         const gone = before.filter((l) => !after.has(l.id) && isManual(l));
         if (gone.length > 0) removedLegs = [...gone, ...removedLegs].slice(0, 10);
+        return true;
       } catch (e) {
         if (e instanceof NetworkError) {
           throw new Error('Connexion impossible : la modification n’a pas été enregistrée.', {
@@ -477,7 +482,7 @@
           syncHistory();
           await load();
           notice = e.message;
-          return;
+          return false;
         }
         throw e;
       }
@@ -824,12 +829,20 @@
     editingStayId = null;
   }
 
-  /** Applique un lot annulable : ses inverses sont calculés sur l'état actuel. */
-  async function runCommand(label: string, ops: BatchOp[]) {
-    const undo = inverseOps({ steps, days }, ops);
-    await apply(() => applyBatch(id, version(), ops));
+  /**
+   * Applique un lot annulable : ses inverses sont calculés sur l'état du voyage au moment où il part
+   * (après les écritures en file). Après un conflit de version, rien n'est enregistré ni empilé.
+   */
+  async function runCommand(label: string, ops: BatchOp[]): Promise<boolean> {
+    let undo: BatchOp[] = [];
+    const applied = await apply(() => {
+      undo = inverseOps({ steps, days }, ops);
+      return applyBatch(id, version(), ops);
+    });
+    if (!applied) return false;
     history.push({ label, redo: ops, undo });
     syncHistory();
+    return true;
   }
 
   async function undo() {
@@ -837,8 +850,10 @@
     syncHistory();
     if (!entry) return;
     try {
-      await apply(() => applyBatch(id, version(), entry.undo));
-      notice = `Annulé : ${entry.label}`;
+      // Conflit de version : voyage rechargé, historique vidé, le message de conflit reste.
+      if (await apply(() => applyBatch(id, version(), entry.undo))) {
+        notice = `Annulé : ${entry.label}`;
+      }
     } catch (e) {
       history.restoreUndo(entry);
       notice = e instanceof Error ? e.message : String(e);
@@ -851,8 +866,9 @@
     syncHistory();
     if (!entry) return;
     try {
-      await apply(() => applyBatch(id, version(), entry.redo));
-      notice = `Rétabli : ${entry.label}`;
+      if (await apply(() => applyBatch(id, version(), entry.redo))) {
+        notice = `Rétabli : ${entry.label}`;
+      }
     } catch (e) {
       history.restoreRedo(entry);
       notice = e instanceof Error ? e.message : String(e);
@@ -1450,6 +1466,36 @@
       pageHeader.content = null;
       pageHeader.settings = null;
     };
+  });
+
+  // Outils WebMCP (navigateur qui expose `document.modelContext`) : un agent d'IA lit et modifie le
+  // voyage par la même file d'écritures que l'interface ; retirés en quittant la page. Réenregistrés
+  // au changement de voyage ou de droits, pas à chaque écriture (les outils lisent l'état à jour).
+  // Module chargé à la demande : rien à télécharger ni à construire sans WebMCP. Enregistrés une
+  // fois le voyage de l'URL chargé (à l'ouverture d'un autre voyage, l'état garde l'ancien jusqu'à
+  // la réponse) ; chaque outil vérifie aussi, à chaque accès, que la page affiche encore son voyage.
+  const tripReady = $derived(!!id && snapshot?.trip.id === id);
+  $effect(() => {
+    if (!tripReady || !webMcpSupported()) return;
+    void canEdit;
+    const tripId = id;
+    const controller = new AbortController();
+    import('#lib/webmcp/tools.ts')
+      // Seul l'échec du chargement du module est ignoré (pas d'outils, rien à signaler).
+      .catch(() => null)
+      .then((module) => {
+        if (!module || controller.signal.aborted) return;
+        const tools = module.tripTools({
+          tripId,
+          signal: controller.signal,
+          snapshot: () => snapshot ?? undefined,
+          write: (action) => apply(() => action(version())),
+          command: runCommand,
+          api: module.defaultTripToolsApi,
+        });
+        registerTools(tools, controller.signal);
+      });
+    return () => controller.abort();
   });
 
   // Liste déroulante de l'en-tête à jour (nom, dates) : depuis chaque nouvel état du voyage.
