@@ -41,6 +41,8 @@ const MESSAGES: Record<string, string> = {
   invalid_day: 'Ce jour n’appartient pas au voyage.',
   invalid_parent: 'Une étape ne peut être rangée que dans un dossier du même jour.',
   children_mode_required: 'Indiquez ce que deviennent les étapes du dossier.',
+  unavailable: 'Le serveur de MyTrips est injoignable pour le moment. Réessayez plus tard.',
+  maintenance: 'MyTrips est en maintenance. Réessayez dans quelques minutes.',
   geocoder_unavailable: 'La recherche de lieux est indisponible pour le moment.',
   zoom_too_low: 'Zoomez pour explorer.',
   area_too_large: 'Zone trop grande : zoomez pour explorer.',

@@ -66,21 +66,26 @@ Feuille de route détaillée : épique #1 et ses lots (#2 à #9).
 
 Monorepo pnpm :
 
-| Dossier         | Rôle                                                                                |
-| --------------- | ----------------------------------------------------------------------------------- |
-| `apps/web`      | SvelteKit 3 + Svelte 5, SPA (`adapter-static`, fallback `index.html`)               |
-| `apps/api`      | Worker Cloudflare, Hono. API `/api/*`. Sert aussi le build du front (static assets) |
-| `packages/core` | Logique métier pure en TypeScript (schémas Zod…), partagée front, API et mobile     |
-| `e2e`           | Tests Playwright                                                                    |
+| Dossier         | Rôle                                                                                   |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `apps/web`      | SvelteKit 3 + Svelte 5, SPA (`adapter-static`, fallback `index.html`)                  |
+| `apps/api`      | API Hono `/api/*` : serveur Node.js en production, Worker en local ; relais Cloudflare |
+| `packages/core` | Logique métier pure en TypeScript (schémas Zod…), partagée front, API et mobile        |
+| `e2e`           | Tests Playwright                                                                       |
 
-**Déploiement** : un seul Worker (`mytrips`) sert le front et l'API sur la même origine.
-`wrangler.jsonc` :
+**Déploiement** (depuis le 08/12/2026) : le Worker `mytrips` (`src/relay.ts`, `wrangler.prod.jsonc`) sert le front et
+relaie `/api/*`, par Workers VPC et un tunnel Cloudflare, vers l'API Node.js (`src/node/`) et sa base SQLite, hébergées à
+la maison ; le navigateur ne voit qu'une origine. Détails : `deploy/README.md`. En développement et pour les tests,
+`wrangler.jsonc` (`mytrips-local`) fait tourner la même API dans un Worker, sur une base D1 locale.
+
+Assets des deux configurations :
 
 - `assets.directory = ../web/build` ;
 - `not_found_handling = single-page-application` ;
 - `run_worker_first = ["/api/*"]`.
 
-**Bindings** :
+**Bindings de l'API** (sur le serveur, `DB` est l'adaptateur `src/node/sqlite.ts` et les variables viennent de
+`/etc/mytrips/env`) :
 
 | Binding  | Type   | Usage                    |
 | -------- | ------ | ------------------------ |
@@ -153,7 +158,7 @@ Authentification faite maison (issue #19), sans Cloudflare Access. Code dans `ap
 - **Administration** :
   - administrateurs = e-mails de `ADMIN_EMAILS` (séparés par des virgules, sans casse) ; routes `/api/admin/*` (sinon `403 forbidden`) ;
   - page `/admin` : lien de réinitialisation du mot de passe (24 h, usage unique, `password_resets`), liste des IP bannies (date, dernier e-mail tenté, échecs) et réactivation ;
-  - commandes de secours, sans session (`wrangler d1 execute`) : `pnpm --filter @mytrips/api run reset-link <email>` et `pnpm --filter @mytrips/api run unban-ip <ip>` (option `--local` pour la base locale). Leur SQL (`scripts/sql.mjs`) est testé dans le runtime Workers.
+  - commandes de secours, sans session : `sudo mytrips reset-link <email>` et `sudo mytrips unban-ip <ip>` sur le serveur (en local : `pnpm --filter @mytrips/api run reset-link <email> --local`, de même pour `unban-ip`). Leur SQL (`scripts/sql.mjs`) est testé dans le runtime Workers.
 - **Routes publiques** : `/api/health` et `/api/auth/{captcha,signup,login,logout,reset/:token}`, montées avant `sessionAuth`. Toutes les autres exigent une session (`401 unauthorized`).
 - **Front** :
   - pages `/connexion` (onglets connexion et inscription ; retour à `?suite=` ensuite, chemin interne seulement : `lib/auth/next.ts`), `/invitation/[token]`, `/reinitialisation/[token]`, `/compte` (changer de mot de passe, se déconnecter), `/admin` ;
@@ -375,12 +380,12 @@ Secrets : `AUTH_SECRET` (obligatoire : signature des captchas), `GEOAPIFY_API_KE
 
 ## 8. Décisions d'architecture
 
-- **Un seul Worker** pour le front et l'API : même origine, cookie de session `__Host-`, pas de CORS.
+- **Une seule origine** pour le front et l'API (le Worker relaie `/api/*` vers le serveur) : même origine, cookie de session `__Host-`, pas de CORS.
 - **SvelteKit 3** (au lieu de la 2 prévue dans le plan) : version stable depuis octobre 2026, exigée par `adapter-static` 4.
 - **TypeScript 6** : `typescript-eslint` n'accepte pas encore TS 7.
 - **Vitest 4** : exigé par `@cloudflare/vitest-plugin`.
 - **Tests du Worker dans le runtime workerd** (`@cloudflare/vitest-plugin`), pour exercer les vrais bindings (D1, puis R2 au lot 6).
-- **Données en ligne uniquement** : D1 fait foi. Le mode hors ligne (lecture seule, lot 7) a été retiré le 02/12/2026 : le site n'est utilisé qu'en ligne, et le service worker gardait d'anciennes versions du front (une correction déployée n'était pas vue tant que l'utilisateur n'acceptait pas la mise à jour).
+- **Données en ligne uniquement** : la base SQLite du serveur fait foi (l'interface D1 reste celle du code). Le mode hors ligne (lecture seule, lot 7) a été retiré le 02/12/2026 : le site n'est utilisé qu'en ligne, et le service worker gardait d'anciennes versions du front (une correction déployée n'était pas vue tant que l'utilisateur n'acceptait pas la mise à jour).
 - **Fabrique `createApp({ auth })`** (`apps/api/src/app.ts`) : les tests d'API injectent une identité (`x-test-user`), et tournent sur la vraie D1 de workerd, migrations appliquées. Les tests d'authentification (`test/auth-helpers.ts`) passent par la vraie session, chacun avec sa propre IP fictive.
 - **Authentification faite maison plutôt que Cloudflare Access** (issue #19, choix de l'utilisateur) : comptes dans D1 ; PBKDF2 dimensionné aux 10 ms du Worker gratuit ; captcha fait maison plutôt que Turnstile ; partage par lien d'invitation plutôt que par e-mail (sans vérification d'e-mail, une inscription avec l'adresse d'un autre lui prendrait ses partages) ; réinitialisation par l'admin. Plus de contournement de développement (`DEV_USER_EMAIL` supprimé) : les e2e s'inscrivent vraiment.
 - **`400 wrong_password`** (et non 401) pour un mauvais mot de passe actuel : le front renvoie tout `401 unauthorized` vers la connexion.
@@ -418,6 +423,7 @@ Secrets : `AUTH_SECRET` (obligatoire : signature des captchas), `GEOAPIFY_API_KE
 
 ## 9. Limites connues et reste à faire
 
+- **Serveur à la maison** (08/12/2026) : le site est indisponible (`503`) quand le serveur est éteint. Les limites de CPU du Worker gratuit citées dans ce document ne s'appliquent plus à l'API de production. Workers VPC est en bêta (gratuit pendant la bêta). L'ancienne base D1 est conservée, figée à la bascule. La ligne « Déploiement » ci-dessous décrit l'état d'avant.
 - **Déploiement** : Worker sur https://mytrips.dev-workshop-net.workers.dev, URL Preview désactivées. **Authentification maison en production depuis le 16/11/2026** (version `755e0b45`) : secrets `AUTH_SECRET` et `ADMIN_EMAILS`, migration `0007` appliquée, application Access supprimée ainsi que les secrets `ACCESS_*`. Seule l'authentification de l'application protège `/api` : vérifié de l'extérieur (`401` sans session, `403 bad_origin` sans `Origin`). Non vérifiés en production : attributs du cookie (vérifiés en e2e) et consommation CPU réelle.
 - **Authentification** :
   - hachage limité par les 10 ms de CPU du Worker gratuit (5000 répétitions PBKDF2, bien moins que les recommandations actuelles) ; format prêt à être renforcé ;

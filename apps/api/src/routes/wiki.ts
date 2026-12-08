@@ -171,7 +171,8 @@ export function wikiRoutes(fetchImpl: typeof fetch) {
       const empty = (!about.wikidata && about.nearby.length === 0) || historyFailed || searchFailed;
       c.header('cache-control', empty ? 'no-store' : 'private, max-age=86400');
       return c.json(about);
-    } catch {
+    } catch (error) {
+      console.error('Fiche « Informations » indisponible', error);
       return c.json({ error: 'wiki_unavailable' }, 502);
     }
   });

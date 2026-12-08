@@ -8,8 +8,8 @@ entrées récentes de [docs/tasks/](docs/tasks/). Feuille de route : épique #1 
 ```bash
 pnpm install
 pnpm dev            # front Vite (5173) + Worker local (8787)
-pnpm test           # Vitest : core, api (runtime Workers), web (jsdom)
-pnpm test:e2e       # Playwright sur le build servi par wrangler dev (port 8788)
+pnpm test           # Vitest : core, api (runtime Workers, puis Node.js + SQLite), web (jsdom)
+pnpm test:e2e       # Playwright : relais (wrangler dev, port 8788) et API Node.js (port 8799)
 pnpm lint           # ESLint + Prettier --check
 pnpm typecheck      # tsc + svelte-check
 pnpm build          # build de production du front
@@ -23,7 +23,8 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - `packages/core` : **toute la logique métier pure** (schémas Zod, calculs d'horaires, GPX, catégories…),
   sans dépendance au DOM ni à Cloudflare. Partagée par le front, l'API et la future appli mobile.
   Exportée en source TypeScript (`exports: ./src/index.ts`), sans étape de build.
-- `apps/api` : Worker Hono. `src/app.ts` (`createApp({ auth })`) monte les routes sous `/api` ;
+- `apps/api` : API Hono. Production : serveur Node.js (`src/node/`, SQLite) derrière le Worker relais
+  (`src/relay.ts`) ; développement et tests : Worker (`src/index.ts`, D1 locale). `src/app.ts` (`createApp({ auth })`) monte les routes sous `/api` ;
   `src/index.ts` exporte `createApp()` avec la session par cookie (`src/auth/`). Routes métier dans `src/routes/`, requêtes D1
   dans `src/db/`. Droits par voyage : middleware `access('read' | 'write' | 'owner')`. Bindings dans
   `src/env.ts`. Migrations D1 dans `migrations/`.
@@ -46,7 +47,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   (couleurs et variables de forme). Pas de couleur en dur dans les composants. Plus de choix de
   thème (Pastel ludique et Automatique retirés le 28/11/2026).
 - Dépendances en version exacte (`.npmrc` : `save-exact=true`).
-- Pas de secret dans le dépôt : `wrangler secret put` en production, `apps/api/.dev.vars` en local.
+- Pas de secret dans le dépôt : `/etc/mytrips/env` sur le serveur, `apps/api/.dev.vars` en local.
 
 ## Pièges connus
 
@@ -97,7 +98,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   cherché à côté du chunk et le Worker Cloudflare renvoie le fallback HTML. L'e2e « la carte charge
   son web worker sans erreur » le vérifie.
 - **E2E** :
-  - base D1 locale dédiée (`apps/api/.wrangler/e2e`), **effacée puis migrée à chaque démarrage**
+  - base SQLite dédiée (`apps/api/.wrangler/e2e`), **effacée puis migrée à chaque démarrage**
     (accumulée, la liste des voyages finissait par dépasser les délais) ; noms de voyages uniques
     (`uniqueName`), les tests tournant en parallèle sur la même base ;
   - fenêtre de 1280 × 900 : un glisser-déposer ne doit jamais demander de défilement (Playwright
@@ -197,11 +198,15 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
   `requireVersion`, `writeWithVersion`) dans `routes/shared.ts`.
 - **Ordre des routes Hono** : une route déclarée avant `app.use('*', accessAuth())` reste publique
   (c'est voulu pour `/api/health`). Toute nouvelle route doit être déclarée **après** le middleware.
-- **Déploiement** : `pnpm run deploy` (build + `wrangler deploy`). `pnpm deploy` sans `run` est une
+- **Déploiement** (`deploy/README.md`) : `pnpm run deploy:api` pour l'API du serveur, `pnpm run deploy` pour le front et
+  le relais. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle remettrait l'ancien Worker sur la base D1
+  figée. `pnpm deploy` sans `run` est une
   commande intégrée de pnpm ; dans les scripts, toujours écrire `pnpm --filter <paquet> run deploy`.
-  Worker déployé : https://mytrips.dev-workshop-net.workers.dev (base D1 `mytrips`, région WEUR).
-- **URL Preview** : `"preview_urls": false` dans `wrangler.jsonc` est indispensable. Sans lui,
-  chaque `wrangler deploy` réactive les URL Preview (autres versions du Worker sur la base de production).
+  Worker déployé : https://mytrips.dev-workshop-net.workers.dev (front et relais).
+- **URL Preview** : `"preview_urls": false` dans `wrangler.prod.jsonc` est indispensable. Sans lui,
+  chaque `wrangler deploy` réactive les URL Preview (autres versions du Worker sur l'API de production).
+- **Base et code communs à D1 et SQLite** : n'utiliser que `prepare`, `bind`, `first`, `all`, `run`, `batch` et `exec`
+  (`src/node/sqlite.ts`). Les tests de `test/` tournent sur les deux ; ceux du serveur sont dans `test-node/`.
 - **`.dev.vars` et tests** : `@cloudflare/vitest-plugin` charge `apps/api/.dev.vars`. Un test ne doit
   jamais dépendre de ce fichier local : fixer explicitement les bindings concernés
   (ex. `AUTH_SECRET` et `ADMIN_EMAILS` dans `vitest.config.ts`).

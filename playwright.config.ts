@@ -4,6 +4,10 @@ import { defineConfig, devices } from '@playwright/test';
 // ports par défaut, et `reuseExistingServer` ferait alors tourner les tests contre son serveur.
 const PORT = Number(process.env.E2E_PORT ?? 8788);
 const MOCK_PORT = Number(process.env.E2E_MOCK_PORT ?? 8798);
+const API_PORT = Number(process.env.E2E_API_PORT ?? 8799);
+const MOCK = `http://localhost:${MOCK_PORT}`;
+/** Clé du relais, propre aux tests. */
+const RELAY_KEY = 'cle-de-relais-reservee-aux-tests-e2e';
 
 // Les e2e tournent sur le build de production servi par le Worker (wrangler dev),
 // pour que le service worker et le fallback SPA se comportent comme en production.
@@ -52,14 +56,37 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
     },
     {
-      // Base D1 locale dédiée aux e2e (.wrangler/e2e), migrée avant le démarrage.
+      // Comme en production : API Node.js sur une base SQLite repartie de zéro (accumulée, la liste
+      // des voyages ralentit au point de dépasser les délais d'attente des tests).
+      command: [
+        'pnpm --filter @mytrips/api run build:node',
+        `node -e "const fs = require('node:fs'); fs.rmSync('apps/api/.wrangler/e2e', { recursive: true, force: true }); fs.mkdirSync('apps/api/.wrangler/e2e', { recursive: true })"`,
+        'node apps/api/dist/server.mjs',
+      ].join(' && '),
+      port: API_PORT,
+      env: {
+        PORT: String(API_PORT),
+        DB_FILE: 'apps/api/.wrangler/e2e/mytrips.db',
+        RELAY_KEY,
+        AUTH_SECRET: 'secret-e2e',
+        ADMIN_EMAILS: 'admin@example.test',
+        PHOTON_URL: MOCK,
+        OVERPASS_URLS: `${MOCK}/overpass/api/interpreter`,
+        OSRM_URL: `${MOCK}/osrm`,
+        TRANSITOUS_URL: `${MOCK}/transitous`,
+        WIKIPEDIA_URL: `${MOCK}/wikipedia/{lang}`,
+        WIKIDATA_URL: `${MOCK}/wikidata`,
+        WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
+        COMMONS_URL: `${MOCK}/commons`,
+      },
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    {
+      // Front et relais de production ; API_URL remplace le tunnel (Workers VPC).
       command: [
         'pnpm build',
-        // Base repartie de zéro à chaque exécution : accumulée, la liste des voyages ralentit au
-        // point de dépasser les délais d'attente des tests.
-        `node -e "require('node:fs').rmSync('apps/api/.wrangler/e2e', { recursive: true, force: true })"`,
-        'pnpm --filter @mytrips/api exec wrangler d1 migrations apply DB --local --persist-to .wrangler/e2e',
-        `pnpm --filter @mytrips/api exec wrangler dev --port ${PORT} --persist-to .wrangler/e2e --var AUTH_SECRET:secret-e2e --var ADMIN_EMAILS:admin@example.test --var PHOTON_URL:http://localhost:${MOCK_PORT} --var OVERPASS_URLS:http://localhost:${MOCK_PORT}/overpass/api/interpreter --var OSRM_URL:http://localhost:${MOCK_PORT}/osrm --var TRANSITOUS_URL:http://localhost:${MOCK_PORT}/transitous --var WIKIPEDIA_URL:http://localhost:${MOCK_PORT}/wikipedia/{lang} --var WIKIDATA_URL:http://localhost:${MOCK_PORT}/wikidata --var WIKIDATA_SPARQL_URL:http://localhost:${MOCK_PORT}/sparql --var COMMONS_URL:http://localhost:${MOCK_PORT}/commons`,
+        `pnpm --filter @mytrips/api exec wrangler dev -c wrangler.e2e.jsonc --port ${PORT} --var API_URL:http://127.0.0.1:${API_PORT} --var RELAY_KEY:${RELAY_KEY}`,
       ].join(' && '),
       url: `http://localhost:${PORT}/api/health`,
       reuseExistingServer: !process.env.CI,

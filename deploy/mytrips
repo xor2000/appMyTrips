@@ -1,0 +1,7 @@
+#!/bin/sh
+# Commandes d'administration : sudo mytrips <commande>
+set -a
+. /etc/mytrips/env
+set +a
+exec setpriv --reuid=mytrips --regid=mytrips --clear-groups \
+  /usr/bin/node --disable-warning=ExperimentalWarning /opt/mytrips/cli.mjs "$@"

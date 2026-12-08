@@ -1,6 +1,9 @@
 {
+  // Développement et tests seulement : API complète dans le Worker, sur une base D1 locale. La
+  // production utilise wrangler.prod.jsonc ; le nom diffère pour qu'un déploiement par erreur ne la
+  // remplace pas.
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "mytrips",
+  "name": "mytrips-local",
   "main": "src/index.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],

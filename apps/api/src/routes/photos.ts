@@ -12,7 +12,7 @@ import {
 } from './shared';
 
 /**
- * Photo d'un lieu, rangée dans D1 (table `step_photos`, à part de `steps` : l'instantané du
+ * Photo d'un lieu, rangée dans la base (table `step_photos`, à part de `steps` : l'instantané du
  * voyage ne charge jamais les images). Le navigateur la réduit avant l'envoi (1280 px, WebP) :
  * le Worker ne fait que vérifier le type et la signature du fichier, puis l'enregistre et la sert.
  * R2 a été écarté : il exige une carte bancaire, même pour son offre gratuite.
