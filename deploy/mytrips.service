@@ -11,7 +11,7 @@ EnvironmentFile=/srv/mytrips/config/env
 LoadCredential=tls.crt:/srv/mytrips/config/tls.crt
 LoadCredential=tls.key:/srv/mytrips/config/tls.key
 Environment=TLS_CERT=%d/tls.crt TLS_KEY=%d/tls.key
-ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /srv/mytrips/app/server.mjs
+ExecStart=/usr/bin/node --enable-source-maps --disable-warning=ExperimentalWarning /srv/mytrips/app/server.mjs
 Restart=always
 RestartSec=3
 UMask=0077

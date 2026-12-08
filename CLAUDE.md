@@ -201,6 +201,9 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
   commande intégrée de pnpm. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle viserait l'ancien Worker.
 - **HTTPS** : sans `TLS_CERT` et `TLS_KEY`, le serveur n'écoute qu'en HTTP sur `127.0.0.1` et croit `CF-Connecting-IP` (e2e).
   Avec, il n'accepte que l'hôte de `PUBLIC_URL` et prend l'IP de la connexion.
+- **Suivi** (`apps/api/src/node/monitoring.ts`, `apps/web/src/lib/monitoring.ts`) : visites vers Umami, erreurs vers Bugsink,
+  toujours à travers le serveur (`/api/monitoring/*`, publiques). N'envoyer que le modèle d'une page (`/trips/:id`), jamais
+  son adresse (jetons d'invitation et de réinitialisation), ni e-mail ni contenu de voyage. Rien n'est envoyé en développement.
 - **Base et code communs à D1 et SQLite** : n'utiliser que `prepare`, `bind`, `first`, `all`, `run`, `batch` et `exec`
   (`src/node/sqlite.ts`). Les tests de `test/` tournent sur les deux ; ceux du serveur sont dans `test-node/`.
 - **`.dev.vars` et tests** : `@cloudflare/vitest-plugin` charge `apps/api/.dev.vars`. Un test ne doit
