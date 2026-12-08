@@ -60,6 +60,6 @@ maintenance` à toute l'API ; `pnpm run deploy` la rouvre.
 
 ## Revenir sur Cloudflare D1
 
-La base D1 `mytrips` est conservée, figée à la bascule du 08/12/2026. `wrangler rollback
-07d6164f-571d-4ee1-9d9d-e7ebe13c1eaa --name mytrips` remet l'ancien Worker, **sans les modifications faites depuis** :
-il faut d'abord les réimporter dans D1. Retour non testé.
+La base D1 `mytrips` et les secrets `ADMIN_EMAILS`, `AUTH_SECRET` et `GEOAPIFY_API_KEY` du Worker ont été supprimés le
+08/12/2026 : `wrangler rollback` vers une version d'avant la bascule ne suffit plus. Il faudrait recréer une base D1, y
+importer les données de la base SQLite, ressaisir les secrets et redéployer l'ancien Worker. Retour non testé.

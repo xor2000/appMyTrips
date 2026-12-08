@@ -423,7 +423,7 @@ Secrets : `AUTH_SECRET` (obligatoire : signature des captchas), `GEOAPIFY_API_KE
 
 ## 9. Limites connues et reste à faire
 
-- **Serveur à la maison** (08/12/2026) : le site est indisponible (`503`) quand le serveur est éteint. Les limites de CPU du Worker gratuit citées dans ce document ne s'appliquent plus à l'API de production. Workers VPC est en bêta (gratuit pendant la bêta). L'ancienne base D1 est conservée, figée à la bascule. La ligne « Déploiement » ci-dessous décrit l'état d'avant.
+- **Serveur à la maison** (08/12/2026) : le site est indisponible (`503`) quand le serveur est éteint. Les limites de CPU du Worker gratuit citées dans ce document ne s'appliquent plus à l'API de production. Workers VPC est en bêta (gratuit pendant la bêta). L'ancienne base D1 de production a été supprimée le même jour. La ligne « Déploiement » ci-dessous décrit l'état d'avant.
 - **Déploiement** : Worker sur https://mytrips.dev-workshop-net.workers.dev, URL Preview désactivées. **Authentification maison en production depuis le 16/11/2026** (version `755e0b45`) : secrets `AUTH_SECRET` et `ADMIN_EMAILS`, migration `0007` appliquée, application Access supprimée ainsi que les secrets `ACCESS_*`. Seule l'authentification de l'application protège `/api` : vérifié de l'extérieur (`401` sans session, `403 bad_origin` sans `Origin`). Non vérifiés en production : attributs du cookie (vérifiés en e2e) et consommation CPU réelle.
 - **Authentification** :
   - hachage limité par les 10 ms de CPU du Worker gratuit (5000 répétitions PBKDF2, bien moins que les recommandations actuelles) ; format prêt à être renforcé ;

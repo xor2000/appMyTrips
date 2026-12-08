@@ -33,9 +33,10 @@ l'API par un tunnel Cloudflare. R2 n'était pas utilisé.
   conflit de version, géocodage, itinéraire, IP réelle enregistrée malgré un en-tête usurpé, `503` API ou tunnel arrêté.
 - Bascule : API en maintenance, export, import, nombres de lignes et tailles identiques à D1. Retour de l'API 19 s après
   la fin du redémarrage de la VM.
-- Non vérifié : connexion d'un vrai compte en production ; découverte de lieux (Overpass saturé ce jour-là) ; retour à D1.
+- Connexion d'un vrai compte en production confirmée par l'utilisateur.
+- Non vérifié : découverte de lieux (Overpass saturé ce jour-là) ; retour à D1.
+- Après validation : base D1 de production et anciens secrets du Worker supprimés, export contrôlé et gardé hors du dépôt.
 
 ## Reste à faire
 
-- Compléter `/etc/mytrips/env` sur le serveur (les secrets du Worker ne sont pas relisibles depuis Cloudflare).
 - Passer sur un serveur permanent : le site est indisponible quand le serveur actuel est arrêté.
