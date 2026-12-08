@@ -225,10 +225,5 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
   nouvelle illustration demande son identifiant dans `core/illustration` et ses deux fichiers
   (`scenes/` 160 × 100, `pictos/` 48 × 48) ; `illustrations.test.ts` le vérifie. En test, Vitest
   ne charge pas le CSS (`?raw` vide) : lire `carnet.css` avec `readFileSync`.
-- **Outils WebMCP** (`apps/web/src/lib/webmcp/`, enregistrés par la page voyage) : toute écriture
-  passe par `ctx.write` / `ctx.command` (file `apply` / `runCommand` de la page), jamais par un appel
-  direct à l'API, et lit l'état par `snap()` (refus si la page affiche un autre voyage). Le
-  navigateur ne valide pas les entrées : chaque outil a son schéma Zod. En e2e, Chromium n'a pas
-  WebMCP : `e2e/webmcp.spec.ts` installe un `document.modelContext` factice (`addInitScript`).
 - **Versions** : TypeScript reste en 6.x (`typescript-eslint` n'accepte pas TS 7), Vitest en 4.x
   (exigé par le plugin Cloudflare).
