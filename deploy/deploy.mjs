@@ -1,4 +1,5 @@
-// Construit l'API Node.js et l'installe sur le serveur (deploy/install.sh) à travers ssh.
+// Construit le serveur Node.js et l'installe avec le front (déjà construit par `pnpm build`) à
+// travers ssh (deploy/install.sh).
 // MYTRIPS_SSH : arguments de ssh jusqu'au serveur, par exemple « -J hote debian@10.0.0.2 ».
 import { execFileSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
@@ -20,7 +21,10 @@ execFileSync(process.execPath, [path.join(root, 'apps/api/scripts/build-node.mjs
 });
 const archive = execFileSync(
   tar,
-  ['-czf', '-', '-C', path.join(root, 'apps/api'), 'dist', '-C', root, 'deploy'],
+  [
+    ...['-czf', '-', '-C', path.join(root, 'apps/api'), 'dist'],
+    ...['-C', path.join(root, 'apps/web'), 'build', '-C', root, 'deploy'],
+  ],
   { maxBuffer: 64 * 1024 * 1024 },
 );
 const remote =

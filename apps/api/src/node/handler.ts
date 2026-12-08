@@ -1,32 +1,36 @@
 import { createApp } from '../app';
-import { timingSafeEqualText } from '../auth/crypto';
 import type { Bindings } from '../env';
-import { RELAY_HOST_HEADER, RELAY_IP_HEADER, RELAY_KEY_HEADER } from '../relay-protocol';
 
 /**
- * API servie par Node.js. Seul le Worker relais, qui détient `relayKey`, peut l'appeler : l'hôte
- * public et l'adresse IP du visiteur viennent de ses en-têtes, jamais de ceux du visiteur.
+ * Front et API sur la même origine. L'adresse IP du visiteur (bannissements) est celle de la
+ * connexion ; l'en-tête `cf-connecting-ip` reçu n'est cru que si `trustIpHeader` (essais locaux).
+ * `publicHost` : seul hôte accepté (un autre site ne peut pas viser le serveur par son propre nom).
  */
 export function createHandler(options: {
   env: Omit<Bindings, 'ASSETS'>;
-  relayKey: string;
-}): (request: Request) => Promise<Response> {
-  if (options.relayKey.length < 32) throw new Error('RELAY_KEY : 32 caractères au moins');
+  front: (request: Request) => Response;
+  publicHost?: string;
+  trustIpHeader?: boolean;
+}): (request: Request, remoteAddress?: string) => Promise<Response> {
   const app = createApp();
-  return async (request) => {
-    const key = request.headers.get(RELAY_KEY_HEADER) ?? '';
-    if (!timingSafeEqualText(key, options.relayKey)) {
-      return Response.json({ error: 'forbidden' }, { status: 403 });
-    }
+  return async (request, remoteAddress) => {
     const source = new URL(request.url);
-    const headers = new Headers(request.headers);
-    const host = headers.get(RELAY_HOST_HEADER) || source.host;
-    const ip = headers.get(RELAY_IP_HEADER);
-    for (const name of [RELAY_KEY_HEADER, RELAY_HOST_HEADER, RELAY_IP_HEADER, 'cf-connecting-ip']) {
-      headers.delete(name);
+    const host = request.headers.get('host') ?? source.host;
+    if (options.publicHost && host !== options.publicHost) {
+      return Response.json({ error: 'bad_host' }, { status: 421 });
     }
+    if (source.pathname !== '/api' && !source.pathname.startsWith('/api/')) {
+      return options.front(request);
+    }
+    const headers = new Headers(request.headers);
     headers.set('host', host);
-    if (ip) headers.set('cf-connecting-ip', ip);
+    if (!options.trustIpHeader || !headers.has('cf-connecting-ip')) {
+      headers.delete('cf-connecting-ip');
+      // IPv4 reçue par une écoute IPv6 : ::ffff:192.0.2.1.
+      if (remoteAddress) {
+        headers.set('cf-connecting-ip', remoteAddress.replace(/^::ffff:(?=\d+\.)/, ''));
+      }
+    }
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
     return app.fetch(
       new Request(`https://${host}${source.pathname}${source.search}`, {

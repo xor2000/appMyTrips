@@ -9,7 +9,7 @@ entrées récentes de [docs/tasks/](docs/tasks/). Feuille de route : épique #1 
 pnpm install
 pnpm dev            # front Vite (5173) + Worker local (8787)
 pnpm test           # Vitest : core, api (runtime Workers, puis Node.js + SQLite), web (jsdom)
-pnpm test:e2e       # Playwright : relais (wrangler dev, port 8788) et API Node.js (port 8799)
+pnpm test:e2e       # Playwright : front et API servis par Node.js (port 8788)
 pnpm lint           # ESLint + Prettier --check
 pnpm typecheck      # tsc + svelte-check
 pnpm build          # build de production du front
@@ -23,8 +23,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - `packages/core` : **toute la logique métier pure** (schémas Zod, calculs d'horaires, GPX, catégories…),
   sans dépendance au DOM ni à Cloudflare. Partagée par le front, l'API et la future appli mobile.
   Exportée en source TypeScript (`exports: ./src/index.ts`), sans étape de build.
-- `apps/api` : API Hono. Production : serveur Node.js (`src/node/`, SQLite) derrière le Worker relais
-  (`src/relay.ts`) ; développement et tests : Worker (`src/index.ts`, D1 locale). `src/app.ts` (`createApp({ auth })`) monte les routes sous `/api` ;
+- `apps/api` : API Hono. Production : serveur Node.js (`src/node/`, SQLite), qui sert aussi le front en HTTPS ; développement et tests : Worker (`src/index.ts`, D1 locale). `src/app.ts` (`createApp({ auth })`) monte les routes sous `/api` ;
   `src/index.ts` exporte `createApp()` avec la session par cookie (`src/auth/`). Routes métier dans `src/routes/`, requêtes D1
   dans `src/db/`. Droits par voyage : middleware `access('read' | 'write' | 'owner')`. Bindings dans
   `src/env.ts`. Migrations D1 dans `migrations/`.
@@ -47,7 +46,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   (couleurs et variables de forme). Pas de couleur en dur dans les composants. Plus de choix de
   thème (Pastel ludique et Automatique retirés le 28/11/2026).
 - Dépendances en version exacte (`.npmrc` : `save-exact=true`).
-- Pas de secret dans le dépôt : `/etc/mytrips/env` sur le serveur, `apps/api/.dev.vars` en local.
+- Pas de secret dans le dépôt : `/srv/mytrips/config/env` sur le serveur, `apps/api/.dev.vars` en local.
 
 ## Pièges connus
 
@@ -95,7 +94,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   à l'événement `idle`), sinon elle est perdue.
 - **MapLibre 6** : son worker doit être déclaré explicitement
   (`import('maplibre-gl/dist/maplibre-gl-worker.mjs?url')` puis `setWorkerUrl`), sinon il est
-  cherché à côté du chunk et le Worker Cloudflare renvoie le fallback HTML. L'e2e « la carte charge
+  cherché à côté du chunk et introuvable dans le build. L'e2e « la carte charge
   son web worker sans erreur » le vérifie.
 - **E2E** :
   - base SQLite dédiée (`apps/api/.wrangler/e2e`), **effacée puis migrée à chaque démarrage**
@@ -119,7 +118,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
     réutilisée par `storageState` (`e2e/.auth/`, ignoré par git) ;
   - autre utilisateur : `anonymousContext(browser)` puis `signupViaUi` (`e2e/auth-helpers.ts`) ; un
     `browser.newContext()` hérite sinon de la session du projet ;
-  - chaque contexte envoie sa propre IP fictive (`CF-Connecting-IP`, que `wrangler dev` laisse passer) :
+  - chaque contexte envoie sa propre IP fictive (`CF-Connecting-IP`, crue par le serveur en HTTP local seulement) :
     les bannissements et la limite de 5 inscriptions par IP et par heure ne gênent pas les autres tests ;
   - `getByLabel` fait une recherche partielle insensible à la casse : utiliser `{ exact: true }`
     pour des libellés courts (« Du » correspond aussi à « Nom du voyage »).
@@ -141,7 +140,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - **E2E et services externes** : Photon et Overpass sont appelés par le Worker, pas par le
   navigateur (une interception Playwright ne les voit pas). Playwright lance des services factices
   (`e2e/mock-services.mjs`, port 8798) et passe `PHOTON_URL`, `OVERPASS_URLS`, `WIKIPEDIA_URL`
-  (modèle avec `{lang}`), `WIKIDATA_URL`, `WIKIDATA_SPARQL_URL` et `COMMONS_URL` à `wrangler dev`
+  (modèle avec `{lang}`), `WIKIDATA_URL`, `WIKIDATA_SPARQL_URL` et `COMMONS_URL` au serveur Node.js
   (Wikipédia, Wikidata, SPARQL et Commons aussi appelés par le Worker ; images Commons factices
   servies par `/img/`). Pour un seul fichier e2e :
   `pnpm exec playwright test e2e/x.spec.ts` (`pnpm test:e2e -- x.spec.ts` lance toute la suite).
@@ -198,13 +197,10 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
   `requireVersion`, `writeWithVersion`) dans `routes/shared.ts`.
 - **Ordre des routes Hono** : une route déclarée avant `app.use('*', accessAuth())` reste publique
   (c'est voulu pour `/api/health`). Toute nouvelle route doit être déclarée **après** le middleware.
-- **Déploiement** (`deploy/README.md`) : `pnpm run deploy:api` pour l'API du serveur, `pnpm run deploy` pour le front et
-  le relais. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle viserait l'ancien Worker, dont
-  la base D1 a été supprimée. `pnpm deploy` sans `run` est une
-  commande intégrée de pnpm ; dans les scripts, toujours écrire `pnpm --filter <paquet> run deploy`.
-  Worker déployé : https://mytrips.dev-workshop-net.workers.dev (front et relais).
-- **URL Preview** : `"preview_urls": false` dans `wrangler.prod.jsonc` est indispensable. Sans lui,
-  chaque `wrangler deploy` réactive les URL Preview (autres versions du Worker sur l'API de production).
+- **Déploiement** (`deploy/README.md`) : `pnpm run deploy` (front et API, vers le serveur). `pnpm deploy` sans `run` est une
+  commande intégrée de pnpm. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle viserait l'ancien Worker.
+- **HTTPS** : sans `TLS_CERT` et `TLS_KEY`, le serveur n'écoute qu'en HTTP sur `127.0.0.1` et croit `CF-Connecting-IP` (e2e).
+  Avec, il n'accepte que l'hôte de `PUBLIC_URL` et prend l'IP de la connexion.
 - **Base et code communs à D1 et SQLite** : n'utiliser que `prepare`, `bind`, `first`, `all`, `run`, `batch` et `exec`
   (`src/node/sqlite.ts`). Les tests de `test/` tournent sur les deux ; ceux du serveur sont dans `test-node/`.
 - **`.dev.vars` et tests** : `@cloudflare/vitest-plugin` charge `apps/api/.dev.vars`. Un test ne doit

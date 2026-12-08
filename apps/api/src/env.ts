@@ -1,8 +1,8 @@
-/** Bindings et variables du Worker (voir wrangler.jsonc). */
+/** Variables de l'API : deploy/README.md (production), wrangler.jsonc (Worker local). */
 export interface Bindings {
   ASSETS: Fetcher;
   DB: D1Database;
-  /** Secret (wrangler secret put) : signature HMAC des captchas. */
+  /** Secret : signature HMAC des captchas. */
   AUTH_SECRET?: string;
   /** Administrateurs : e-mails séparés par des virgules. */
   ADMIN_EMAILS?: string;

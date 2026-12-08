@@ -1,21 +1,24 @@
 [Unit]
-Description=API MyTrips (Node.js, SQLite)
+Description=MyTrips (front et API, Node.js, SQLite)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=mytrips
 Group=mytrips
-EnvironmentFile=/etc/mytrips/env
-ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /opt/mytrips/server.mjs
+EnvironmentFile=/srv/mytrips/config/env
+# Certificat et clé lisibles par root seulement, transmis au service par systemd.
+LoadCredential=tls.crt:/srv/mytrips/config/tls.crt
+LoadCredential=tls.key:/srv/mytrips/config/tls.key
+Environment=TLS_CERT=%d/tls.crt TLS_KEY=%d/tls.key
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /srv/mytrips/app/server.mjs
 Restart=always
 RestartSec=3
-StateDirectory=mytrips
-StateDirectoryMode=0700
 UMask=0077
 MemoryMax=512M
 NoNewPrivileges=yes
 ProtectSystem=strict
+ReadWritePaths=/srv/mytrips/data
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

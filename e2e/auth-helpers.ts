@@ -2,7 +2,7 @@ import { expect, type Browser, type BrowserContext, type Page } from '@playwrigh
 
 /** Compte principal des e2e, connecté par le projet « setup » (auth.setup.ts). */
 export const DEV_EMAIL = 'dev@example.test';
-/** Administrateur des e2e (ADMIN_EMAILS de wrangler dev, voir playwright.config.ts). */
+/** Administrateur des e2e (ADMIN_EMAILS du serveur, voir playwright.config.ts). */
 export const ADMIN_EMAIL = 'admin@example.test';
 export const PASSWORD = 'mot-de-passe-e2e';
 /** Session enregistrée du compte principal. */
@@ -10,7 +10,7 @@ export const DEV_STATE = 'e2e/.auth/dev.json';
 
 /**
  * Adresse IP fictive (plage de documentation IPv6), envoyée dans CF-Connecting-IP : en local,
- * wrangler dev la laisse passer. Chaque contexte a la sienne, pour que les limites et les
+ * le serveur la croit en HTTP local. Chaque contexte a la sienne, pour que les limites et les
  * bannissements d'un test ne gênent pas les autres.
  */
 export function freshIp(): string {
