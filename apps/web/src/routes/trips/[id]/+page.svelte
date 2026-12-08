@@ -120,7 +120,6 @@
   import { forgetLastTrip, saveLastTrip, summaryFromSnapshot } from '#lib/home.ts';
   import { removeTrip, upsertTrip } from '#lib/trips/tripList.svelte.ts';
   import { buildDayViews } from '#lib/trips/dayViews.ts';
-  import { registerTools, webMcpSupported } from '#lib/webmcp/modelContext.ts';
   import Redo2 from 'lucide-svelte/icons/redo-2';
   import Share2 from 'lucide-svelte/icons/share-2';
   import FolderPlus from 'lucide-svelte/icons/folder-plus';
@@ -833,16 +832,15 @@
    * Applique un lot annulable : ses inverses sont calculés sur l'état du voyage au moment où il part
    * (après les écritures en file). Après un conflit de version, rien n'est enregistré ni empilé.
    */
-  async function runCommand(label: string, ops: BatchOp[]): Promise<boolean> {
+  async function runCommand(label: string, ops: BatchOp[]) {
     let undo: BatchOp[] = [];
     const applied = await apply(() => {
       undo = inverseOps({ steps, days }, ops);
       return applyBatch(id, version(), ops);
     });
-    if (!applied) return false;
+    if (!applied) return;
     history.push({ label, redo: ops, undo });
     syncHistory();
-    return true;
   }
 
   async function undo() {
@@ -1466,36 +1464,6 @@
       pageHeader.content = null;
       pageHeader.settings = null;
     };
-  });
-
-  // Outils WebMCP (navigateur qui expose `document.modelContext`) : un agent d'IA lit et modifie le
-  // voyage par la même file d'écritures que l'interface ; retirés en quittant la page. Réenregistrés
-  // au changement de voyage ou de droits, pas à chaque écriture (les outils lisent l'état à jour).
-  // Module chargé à la demande : rien à télécharger ni à construire sans WebMCP. Enregistrés une
-  // fois le voyage de l'URL chargé (à l'ouverture d'un autre voyage, l'état garde l'ancien jusqu'à
-  // la réponse) ; chaque outil vérifie aussi, à chaque accès, que la page affiche encore son voyage.
-  const tripReady = $derived(!!id && snapshot?.trip.id === id);
-  $effect(() => {
-    if (!tripReady || !webMcpSupported()) return;
-    void canEdit;
-    const tripId = id;
-    const controller = new AbortController();
-    import('#lib/webmcp/tools.ts')
-      // Seul l'échec du chargement du module est ignoré (pas d'outils, rien à signaler).
-      .catch(() => null)
-      .then((module) => {
-        if (!module || controller.signal.aborted) return;
-        const tools = module.tripTools({
-          tripId,
-          signal: controller.signal,
-          snapshot: () => snapshot ?? undefined,
-          write: (action) => apply(() => action(version())),
-          command: runCommand,
-          api: module.defaultTripToolsApi,
-        });
-        registerTools(tools, controller.signal);
-      });
-    return () => controller.abort();
   });
 
   // Liste déroulante de l'en-tête à jour (nom, dates) : depuis chaque nouvel état du voyage.

@@ -47,4 +47,3 @@ Cloudflare. Accès choisi : réseau local et VPN ; certificat HTTPS créé à la
 ## Reste à faire
 
 - Augmenter `PASSWORD_ITERATIONS` (5000), dimensionné pour l'ancien Worker gratuit.
-- Retirer ou renouveler le jeton WebMCP de `app.html`, lié à l'ancienne adresse.
