@@ -1,7 +1,7 @@
 # MyTrips
 
 Application web **desktop** pour organiser un voyage : liste des voyages, timeline des
-étapes par jour, trajets entre étapes et carte. Front SvelteKit, API sur un Worker Cloudflare.
+étapes par jour, trajets entre étapes et carte. Front SvelteKit sur Cloudflare, API Hono sur Node.js et SQLite.
 
 Feuille de route : épique [#1](https://github.com/xor2000/appMyTrips/issues/1) (lots 0 à 7).
 Spécification : [docs/specification.md](docs/specification.md).
@@ -72,16 +72,16 @@ pnpm --filter @mytrips/api exec wrangler dev
 
 ## Scripts
 
-| Commande          | Rôle                                                                           |
-| ----------------- | ------------------------------------------------------------------------------ |
-| `pnpm dev`        | Front Vite + Worker local                                                      |
-| `pnpm build`      | Build de production du front (`apps/web/build`, servi par le Worker)           |
-| `pnpm test`       | Tests unitaires (Vitest) de `packages/core`, `apps/api` et `apps/web`          |
-| `pnpm test:e2e`   | Tests end-to-end (Playwright) sur le build servi par `wrangler dev`            |
-| `pnpm lint`       | ESLint + vérification Prettier                                                 |
-| `pnpm format`     | Formatage Prettier                                                             |
-| `pnpm typecheck`  | TypeScript (tsc, svelte-check) sur tout le monorepo                            |
-| `pnpm run deploy` | Build puis déploiement du Worker (`pnpm deploy` seul est une commande de pnpm) |
+| Commande          | Rôle                                                                                       |
+| ----------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm dev`        | Front Vite + Worker local                                                                  |
+| `pnpm build`      | Build de production du front (`apps/web/build`, servi par le Worker)                       |
+| `pnpm test`       | Tests unitaires (Vitest) de `packages/core`, `apps/api` et `apps/web`                      |
+| `pnpm test:e2e`   | Tests end-to-end (Playwright) à travers le relais et l'API Node.js                         |
+| `pnpm lint`       | ESLint + vérification Prettier                                                             |
+| `pnpm format`     | Formatage Prettier                                                                         |
+| `pnpm typecheck`  | TypeScript (tsc, svelte-check) sur tout le monorepo                                        |
+| `pnpm run deploy` | Build puis déploiement du front et du relais (`pnpm deploy` seul est une commande de pnpm) |
 
 Avant le premier `pnpm test:e2e` : `pnpm exec playwright install chromium`.
 
@@ -89,70 +89,26 @@ Avant le premier `pnpm test:e2e` : `pnpm exec playwright install chromium`.
 
 ```
 apps/web       SvelteKit 3 (SPA, adapter-static)
-apps/api       Worker Cloudflare (Hono) : API /api/*, sert aussi le build du front
+apps/api       API Hono : serveur Node.js (production), Worker local, relais Cloudflare
 packages/core  Logique métier partagée (schémas Zod, plus tard horaires, GPX…)
 e2e            Tests Playwright
 docs           Spécification et journal des tâches (docs/tasks)
 ```
 
-## Déploiement sur Cloudflare
+## Déploiement
 
-Un seul Worker (`mytrips`) sert le front et l'API sur la même origine.
+Le Worker `mytrips` (https://mytrips.dev-workshop-net.workers.dev) sert le front et relaie `/api/*`, par un tunnel
+Cloudflare, vers l'API Node.js et sa base SQLite hébergées à la maison. Déploiement, secrets, sauvegardes, commandes de
+secours et retour arrière : [deploy/README.md](deploy/README.md).
 
-1. Base D1 : déjà créée (`mytrips`, son `database_id` est dans `apps/api/wrangler.jsonc`). Sur un autre
-   compte : `pnpm --filter @mytrips/api exec wrangler d1 create mytrips`, puis reporter l'identifiant.
-   R2 (bucket `mytrips-files`) sera ajouté au lot 6.
+- `pnpm run deploy:api` : API du serveur (migrations comprises) ;
+- `pnpm run deploy` : front et relais (et non `pnpm deploy`, commande intégrée de pnpm).
 
-2. Appliquer les migrations : `pnpm --filter @mytrips/api db:migrate:remote`. À faire **avant** chaque
-   déploiement qui ajoute une migration.
-3. Déployer : `pnpm run deploy` (et non `pnpm deploy`, commande intégrée de pnpm).
-4. Déclarer le secret d'authentification (une longue valeur aléatoire, ex.
-   `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`) et les
-   administrateurs :
+Ne pas activer Cloudflare Access sur le Worker : il bloquerait les liens d'invitation et de réinitialisation pour les
+personnes sans compte Cloudflare.
 
-   ```bash
-   pnpm --filter @mytrips/api exec wrangler secret put AUTH_SECRET
-   pnpm --filter @mytrips/api exec wrangler secret put ADMIN_EMAILS
-   ```
-
-   `ADMIN_EMAILS` peut aussi aller dans les `vars` de `wrangler.jsonc` (il n'est pas secret, mais le
-   dépôt est public).
-
-5. Créer son compte sur `/connexion` avec un e-mail de `ADMIN_EMAILS`. Un compte créé avec l'e-mail
-   d'un ancien utilisateur retrouve ses voyages et ses partages.
-
-   Autres secrets :
-
-   Facultatif mais recommandé : la clé Geoapify, secours de la découverte de lieux quand les
-   instances publiques d'Overpass sont saturées (compte gratuit sur https://myprojects.geoapify.com) :
-
-   ```bash
-   pnpm --filter @mytrips/api exec wrangler secret put GEOAPIFY_API_KEY
-   ```
-
-   Pour Transitous (bus, train), le dépôt est public et `CONTACT_URL` (URL du dépôt) est défini
-   dans les `vars` de `apps/api/wrangler.jsonc`.
-
-Déploiement actuel : https://mytrips.dev-workshop-net.workers.dev.
-
-Cloudflare Access n'est plus utilisé (bascule faite le 16/11/2026) : seule l'authentification de
-l'application protège `/api`. Ne pas réactiver Access sur le Worker : il bloquerait les liens
-d'invitation et de réinitialisation pour les personnes sans compte Cloudflare.
-
-### Commandes de secours
-
-Sans session (base distante ; `--local` pour la base locale) :
-
-```bash
-pnpm --filter @mytrips/api run reset-link moi@example.com
-```
-
-```bash
-pnpm --filter @mytrips/api run unban-ip 203.0.113.7
-```
-
-`reset-link` affiche un lien de réinitialisation du mot de passe (24 h, usage unique) ; `unban-ip`
-réactive une adresse bannie après 3 mots de passe faux (aussi possible depuis la page `/admin`).
+En local, `pnpm --filter @mytrips/api run reset-link <email> --local` et `unban-ip <ip> --local` agissent sur la base de
+développement.
 
 ## Licence
 

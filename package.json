@@ -15,7 +15,8 @@
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
     "typecheck": "tsc -p tsconfig.json && pnpm -r --if-present typecheck",
-    "deploy": "pnpm build && pnpm --filter @mytrips/api run deploy"
+    "deploy": "pnpm build && pnpm --filter @mytrips/api run deploy",
+    "deploy:api": "node deploy/deploy-api.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

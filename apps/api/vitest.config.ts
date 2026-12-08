@@ -20,6 +20,8 @@ export default defineConfig({
     })),
   ],
   test: {
+    // test-node/ (serveur Node.js) : voir vitest.node.config.ts.
+    include: ['test/**/*.test.ts'],
     setupFiles: ['./test/apply-migrations.ts'],
     // Le premier appel au Worker (démarrage de workerd) peut dépasser 5 s sur une machine chargée.
     testTimeout: 20_000,

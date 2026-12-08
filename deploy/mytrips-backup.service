@@ -1,0 +1,15 @@
+[Unit]
+Description=Sauvegarde de la base MyTrips
+
+[Service]
+Type=oneshot
+User=mytrips
+Group=mytrips
+EnvironmentFile=/etc/mytrips/env
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning /opt/mytrips/cli.mjs backup
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mytrips
+ProtectHome=yes
+PrivateTmp=yes

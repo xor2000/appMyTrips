@@ -1,0 +1,13 @@
+{
+  // Relais de production sans Workers VPC : l'API est jointe par API_URL (playwright.config.ts).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mytrips-e2e",
+  "main": "src/relay.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "../web/build",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+}

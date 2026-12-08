@@ -1,0 +1,10 @@
+[Unit]
+Description=Sauvegarde quotidienne de la base MyTrips
+
+[Timer]
+OnCalendar=*-*-* 12:30:00
+# Serveur éteint à l'heure prévue : sauvegarde au démarrage suivant.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

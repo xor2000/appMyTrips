@@ -1,4 +1,5 @@
-// Exécute du SQL sur la base D1 avec wrangler (distante par défaut, --local pour la base locale).
+// Exécute du SQL sur la base D1 locale de développement avec wrangler. La production est une base
+// SQLite sur le serveur : y utiliser la commande `mytrips` (deploy/README.md).
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -14,8 +15,14 @@ const wranglerBin = path.join(
 
 /** Résultats JSON de `wrangler d1 execute` (un élément par requête). */
 export function runD1(sql, { local }) {
+  if (!local) {
+    console.error(
+      'Production : lancer la commande `mytrips` sur le serveur (deploy/README.md). Ici : --local.',
+    );
+    process.exit(1);
+  }
   if (!existsSync(wranglerBin)) throw new Error(`wrangler introuvable : ${wranglerBin}`);
-  const args = ['d1', 'execute', 'DB', local ? '--local' : '--remote', '--json', '--command', sql];
+  const args = ['d1', 'execute', 'DB', '--local', '--json', '--command', sql];
   const output = execFileSync(process.execPath, [wranglerBin, ...args], {
     cwd: path.join(import.meta.dirname, '..'),
     encoding: 'utf8',
