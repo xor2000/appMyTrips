@@ -199,8 +199,8 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
 - **Ordre des routes Hono** : une route déclarée avant `app.use('*', accessAuth())` reste publique
   (c'est voulu pour `/api/health`). Toute nouvelle route doit être déclarée **après** le middleware.
 - **Déploiement** (`deploy/README.md`) : `pnpm run deploy:api` pour l'API du serveur, `pnpm run deploy` pour le front et
-  le relais. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle remettrait l'ancien Worker sur la base D1
-  figée. `pnpm deploy` sans `run` est une
+  le relais. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle viserait l'ancien Worker, dont
+  la base D1 a été supprimée. `pnpm deploy` sans `run` est une
   commande intégrée de pnpm ; dans les scripts, toujours écrire `pnpm --filter <paquet> run deploy`.
   Worker déployé : https://mytrips.dev-workshop-net.workers.dev (front et relais).
 - **URL Preview** : `"preview_urls": false` dans `wrangler.prod.jsonc` est indispensable. Sans lui,
