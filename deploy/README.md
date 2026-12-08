@@ -66,13 +66,3 @@ site. À lancer ailleurs que sur le serveur du site, par exemple sur l'hôte Pro
 
 L'autorité ne vaut que pour l'adresse du site (`nameConstraints`). Le certificat dure 800 jours : relancer le même script
 avant la fin, recopier `tls.crt` et `tls.key`, puis redémarrer `mytrips`. Rien à refaire sur les appareils pendant 10 ans.
-
-## Quitter l'installation avec tunnel Cloudflare
-
-Une seule fois, en root sur le serveur : certificat dans `/srv/mytrips/config`, puis `regrouper.sh <adresse du site>`, puis
-`install.sh`. `regrouper.sh` copie `/etc/mytrips` et `/var/lib/mytrips` sans les modifier et arrête le tunnel.
-
-Retour arrière : arrêter `mytrips` et `mytrips-backup.timer`, remettre les fichiers de `/root/mytrips-avant-srv`
-(unités dans `/etc/systemd/system`, `mytrips` dans `/usr/local/sbin`), `systemctl daemon-reload`, puis
-`systemctl enable --now mytrips mytrips-tunnel mytrips-backup.timer`. Les modifications faites depuis le regroupement sont
-alors à recopier de `/srv/mytrips/data`. Possible tant que les anciens dossiers, le Worker et le tunnel existent.
