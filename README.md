@@ -98,8 +98,8 @@ docs           Spécification et journal des tâches (docs/tasks)
 ## Déploiement
 
 Front, API et données tournent sur un serveur à la maison, joignable du réseau local et du VPN seulement. Installation,
-déploiement (`pnpm run deploy`, et non `pnpm deploy`, commande intégrée de pnpm), certificat, sauvegardes, commandes de
-secours et retour arrière : [deploy/README.md](deploy/README.md).
+déploiement (`pnpm run deploy`, et non `pnpm deploy`, commande intégrée de pnpm), certificat, sauvegardes et commandes de
+secours : [deploy/README.md](deploy/README.md).
 
 En local, `pnpm --filter @mytrips/api run reset-link <email> --local` et `unban-ip <ip> --local` agissent sur la base de
 développement.
