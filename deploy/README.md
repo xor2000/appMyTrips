@@ -29,7 +29,8 @@ Variables de `config/env` :
 
 - `PUBLIC_URL` : adresse du site, sans `/` final ;
 - `PORT=8443`, `DB_FILE=/srv/mytrips/data/mytrips.db`, `BACKUP_DIR=/srv/mytrips/data/backups` ;
-- `AUTH_SECRET`, `ADMIN_EMAILS`, `GEOAPIFY_API_KEY`, `CONTACT_URL`.
+- `AUTH_SECRET`, `ADMIN_EMAILS`, `GEOAPIFY_API_KEY`, `CONTACT_URL` ;
+- suivi, facultatif : `UMAMI_URL` et `UMAMI_WEBSITE_ID` (visites), `SENTRY_DSN` (erreurs, projet Bugsink).
 
 Après une modification : `sudo systemctl restart mytrips`. N'y mettre comme `ADMIN_EMAILS` que l'adresse d'un compte
 existant : l'inscription ne vérifie pas les e-mails, une adresse libre donnerait les droits d'administration au premier

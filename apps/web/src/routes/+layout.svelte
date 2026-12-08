@@ -4,7 +4,7 @@
   import '#lib/styles/global.css';
   import '#lib/styles/controls.css';
   import { onMount, untrack, type Snippet } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import AppHeader from '#lib/components/AppHeader.svelte';
@@ -14,6 +14,7 @@
   import { isPublicPath, loginUrl } from '#lib/auth/next.ts';
   import { session } from '#lib/auth/session.svelte.ts';
   import { summaryFromSnapshot } from '#lib/home.ts';
+  import { trackView } from '#lib/monitoring.ts';
   import { pageHeader } from '#lib/page-header.svelte.ts';
   import {
     refreshTripList,
@@ -42,6 +43,11 @@
     tripList.creating = false;
     await goto(resolve('/trips/[id]', { id: snapshot.trip.id }));
   }
+
+  // Une visite par page ouverte, pas par changement de paramètre dans la même page.
+  afterNavigate(({ from, to }) => {
+    if (!import.meta.env.DEV && from?.url.pathname !== to?.url.pathname) trackView(to?.route.id);
+  });
 
   /** Session absente ou expirée : vers la connexion, en gardant la page où revenir. */
   function toLogin() {

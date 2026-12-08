@@ -422,6 +422,7 @@ Secrets : `AUTH_SECRET` (obligatoire : signature des captchas), `GEOAPIFY_API_KE
 
 ## 9. Limites connues et reste à faire
 
+- **Suivi** (08/12/2026) : visites (Umami) et erreurs de l'API et du front (Bugsink), transmises par le serveur Node.js. Les piles du front sont celles du code minifié (pas de source maps envoyées).
 - **Serveur à la maison** (08/12/2026) : le site ne s'ouvre pas quand le serveur est éteint, ni hors du réseau local et du VPN ; un voyage partagé aussi. WebMCP ne marche plus à la nouvelle adresse (jeton d'origin trial lié à l'ancienne). Les limites de CPU du Worker gratuit citées dans ce document ne s'appliquent plus à l'API de production. L'ancienne base D1 de production a été supprimée le même jour. La ligne « Déploiement » ci-dessous décrit l'état d'avant.
 - **Déploiement** (historique, jusqu'au 08/12/2026) : Worker sur https://mytrips.dev-workshop-net.workers.dev, URL Preview désactivées. **Authentification maison en production depuis le 16/11/2026** (version `755e0b45`) : secrets `AUTH_SECRET` et `ADMIN_EMAILS`, migration `0007` appliquée, application Access supprimée ainsi que les secrets `ACCESS_*`. Seule l'authentification de l'application protège `/api` : vérifié de l'extérieur (`401` sans session, `403 bad_origin` sans `Origin`). Non vérifiés en production : attributs du cookie (vérifiés en e2e) et consommation CPU réelle.
 - **Authentification** :
