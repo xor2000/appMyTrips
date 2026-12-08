@@ -36,8 +36,15 @@ Cloudflare. Accès choisi : réseau local et VPN ; certificat HTTPS créé à la
 - Lint, typecheck, tests unitaires ; e2e 116 sur 117 en parallèle, le délai dépassé passe relancé avec `--workers=1`.
 - Répétition dans un conteneur Debian 13 avec systemd : regroupement, installation (deux fois), certificat vérifié par
   `curl`, données du journal WAL reprises, sauvegarde, remise des anciennes unités.
-
 - Bascule le 08/12/2026 : nombres de lignes identiques, certificat accepté par le navigateur, connexion à un vrai compte.
-- Non vérifié : accès par le VPN, redémarrage du serveur.
+- Redémarrages : site de retour en 22 s après celui de la VM, en 83 s après celui de l'hôte, données intactes.
+- Non vérifié : accès par le VPN.
 - Après validation : Worker, service VPC, tunnel et anciens dossiers du serveur supprimés ; `regrouper.sh`, devenu sans
   objet, retiré du dépôt.
+- Spécification et `CLAUDE.md` relus ensuite : limites et commandes propres à l'ancien hébergement retirées (dont
+  `db:migrate:remote`, supprimée : le serveur applique les migrations à son démarrage).
+
+## Reste à faire
+
+- Augmenter `PASSWORD_ITERATIONS` (5000), dimensionné pour l'ancien Worker gratuit.
+- Retirer ou renouveler le jeton WebMCP de `app.html`, lié à l'ancienne adresse.

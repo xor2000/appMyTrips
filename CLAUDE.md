@@ -137,11 +137,11 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
 - **Clés de `{#each}`** : jamais construites à partir de données externes supposées uniques (Photon
   renvoie parfois deux fois le même lieu). Une clé en double lève `each_key_duplicate` et SvelteKit
   affiche sa page d'erreur 500.
-- **E2E et services externes** : Photon et Overpass sont appelés par le Worker, pas par le
+- **E2E et services externes** : Photon et Overpass sont appelés par l'API, pas par le
   navigateur (une interception Playwright ne les voit pas). Playwright lance des services factices
   (`e2e/mock-services.mjs`, port 8798) et passe `PHOTON_URL`, `OVERPASS_URLS`, `WIKIPEDIA_URL`
   (modèle avec `{lang}`), `WIKIDATA_URL`, `WIKIDATA_SPARQL_URL` et `COMMONS_URL` au serveur Node.js
-  (Wikipédia, Wikidata, SPARQL et Commons aussi appelés par le Worker ; images Commons factices
+  (Wikipédia, Wikidata, SPARQL et Commons aussi appelés par l'API ; images Commons factices
   servies par `/img/`). Pour un seul fichier e2e :
   `pnpm exec playwright test e2e/x.spec.ts` (`pnpm test:e2e -- x.spec.ts` lance toute la suite).
   Après un glisser-déposer, attendre que le résultat soit affiché avant l'action suivante.
@@ -150,7 +150,7 @@ Vérifications attendues avant de rendre un travail : `pnpm lint`, `pnpm typeche
   mode, sinon le clic n'atteint jamais le bouton.
 - **Wikimedia (Wikipédia, Wikidata, Commons)** : User-Agent avec contact obligatoire
   (`contactUserAgent` de `poi/providers.ts`, `CONTACT_URL`), sinon palier « non identifié » de
-  10 requêtes par minute et par IP (partagées avec les autres Workers) : 429 et fiches vides.
+  10 requêtes par minute et par IP : 429 et fiches vides.
   MediaWiki renvoie ses erreurs (limite de débit…) en **HTTP 200** avec une clé `error` :
   `getJson` de `wiki/client.ts` les traite comme un échec, jamais comme une réponse vide.
 - **Réponses d'API mises en cache par le navigateur** (`cache-control: max-age`, ex.
@@ -186,7 +186,7 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
 - **Trajets** (`apps/api/src/routes/legs.ts`) : toute écriture qui change l'ordre ou les jours des
   étapes doit finir par `pruneStaleLegs` (fait par `snapshot()` dans `routes/steps.ts` et par le
   PATCH du voyage). Le front n'affiche que les trajets des paires requises (`dayPairs`).
-- **Travail lourd côté navigateur** : le Worker gratuit n'a que 10 ms de CPU par requête. Un calcul
+- **Travail lourd côté navigateur** : l'API tourne dans un seul processus Node.js, qu'un long calcul bloque. Un calcul
   coûteux sur des données de l'utilisateur (ex. analyse GPX, `core/gpx`) se fait dans le navigateur
   avec le même code `core`, et l'API n'en valide que le résultat.
 - **Découverte de lieux** (`apps/api/src/routes/poi.ts`) : jamais de requête automatique au
@@ -195,10 +195,11 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
   `OVERPASS_URLS` et `GEOAPIFY_API_KEY` (`poiCaller`) et explorent chacun leur propre zone.
 - **Routes d'étapes** (`apps/api/src/routes/steps.ts`) : utilitaires communs (`access`, `parseBody`,
   `requireVersion`, `writeWithVersion`) dans `routes/shared.ts`.
-- **Ordre des routes Hono** : une route déclarée avant `app.use('*', accessAuth())` reste publique
+- **Ordre des routes Hono** : une route déclarée avant `app.use('*', sessionAuth())` reste publique
   (c'est voulu pour `/api/health`). Toute nouvelle route doit être déclarée **après** le middleware.
 - **Déploiement** (`deploy/README.md`) : `pnpm run deploy` (front et API, vers le serveur). `pnpm deploy` sans `run` est une
-  commande intégrée de pnpm. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle viserait l'ancien Worker.
+  commande intégrée de pnpm. Ne jamais déployer depuis une branche d'avant le 08/12/2026 : elle viserait l'ancien Worker, supprimé.
+  Les migrations sont appliquées au démarrage du serveur : rien à lancer à la main en production.
 - **HTTPS** : sans `TLS_CERT` et `TLS_KEY`, le serveur n'écoute qu'en HTTP sur `127.0.0.1` et croit `CF-Connecting-IP` (e2e).
   Avec, il n'accepte que l'hôte de `PUBLIC_URL` et prend l'IP de la connexion.
 - **Suivi** (`apps/api/src/node/monitoring.ts`, `apps/web/src/lib/monitoring.ts`) : visites vers Umami, erreurs vers Bugsink,
@@ -209,8 +210,8 @@ true })`, `getByTitle('Rose')` pour une pastille) : un clic direct sur le bouton
 - **`.dev.vars` et tests** : `@cloudflare/vitest-plugin` charge `apps/api/.dev.vars`. Un test ne doit
   jamais dépendre de ce fichier local : fixer explicitement les bindings concernés
   (ex. `AUTH_SECRET` et `ADMIN_EMAILS` dans `vitest.config.ts`).
-- **Photos des lieux (D1, table `step_photos`)** : pas de R2 (carte bancaire exigée). Le
-  navigateur réduit l'image (`lib/photos/resize.ts`, 1280 px, 1 Mo au plus), le Worker vérifie type
+- **Photos des lieux (table `step_photos`)** : dans la base. Le
+  navigateur réduit l'image (`lib/photos/resize.ts`, 1280 px, 1 Mo au plus), l'API vérifie type
   et signature puis écrit image et `steps.photo_id` dans la même transaction (`routes/photos.ts`).
   `getSteps` ne doit jamais lire `step_photos` (instantané léger). Toute suppression d'étape ou
   de voyage doit aussi supprimer ses lignes de `step_photos`, dans le même lot. Tests d'API :
