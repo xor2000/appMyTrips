@@ -66,26 +66,25 @@ Feuille de route détaillée : épique #1 et ses lots (#2 à #9).
 
 Monorepo pnpm :
 
-| Dossier         | Rôle                                                                                   |
-| --------------- | -------------------------------------------------------------------------------------- |
-| `apps/web`      | SvelteKit 3 + Svelte 5, SPA (`adapter-static`, fallback `index.html`)                  |
-| `apps/api`      | API Hono `/api/*` : serveur Node.js en production, Worker en local ; relais Cloudflare |
-| `packages/core` | Logique métier pure en TypeScript (schémas Zod…), partagée front, API et mobile        |
-| `e2e`           | Tests Playwright                                                                       |
+| Dossier         | Rôle                                                                            |
+| --------------- | ------------------------------------------------------------------------------- |
+| `apps/web`      | SvelteKit 3 + Svelte 5, SPA (`adapter-static`, fallback `index.html`)           |
+| `apps/api`      | API Hono `/api/*` : serveur Node.js en production, Worker en local              |
+| `packages/core` | Logique métier pure en TypeScript (schémas Zod…), partagée front, API et mobile |
+| `e2e`           | Tests Playwright                                                                |
 
-**Déploiement** (depuis le 08/12/2026) : le Worker `mytrips` (`src/relay.ts`, `wrangler.prod.jsonc`) sert le front et
-relaie `/api/*`, par Workers VPC et un tunnel Cloudflare, vers l'API Node.js (`src/node/`) et sa base SQLite, hébergées à
-la maison ; le navigateur ne voit qu'une origine. Détails : `deploy/README.md`. En développement et pour les tests,
+**Déploiement** (depuis le 08/12/2026) : un serveur Node.js (`apps/api/src/node/`), à la maison, sert en HTTPS le front et
+`/api/*` sur une base SQLite. Réseau local et VPN seulement, sans Cloudflare. Détails : `deploy/README.md`. En développement et pour les tests,
 `wrangler.jsonc` (`mytrips-local`) fait tourner la même API dans un Worker, sur une base D1 locale.
 
-Assets des deux configurations :
+Assets de `wrangler.jsonc` :
 
 - `assets.directory = ../web/build` ;
 - `not_found_handling = single-page-application` ;
 - `run_worker_first = ["/api/*"]`.
 
 **Bindings de l'API** (sur le serveur, `DB` est l'adaptateur `src/node/sqlite.ts` et les variables viennent de
-`/etc/mytrips/env`) :
+`/srv/mytrips/config/env`) :
 
 | Binding  | Type   | Usage                    |
 | -------- | ------ | ------------------------ |
@@ -153,7 +152,7 @@ Authentification faite maison (issue #19), sans Cloudflare Access. Code dans `ap
   - 3 échecs de connexion depuis une même IP (`CF-Connecting-IP`) en 15 minutes : IP bannie jusqu'à réactivation par un admin ;
   - une IP bannie reçoit `403 ip_banned` sur la connexion, le captcha, l'inscription et la réinitialisation ; les sessions déjà ouvertes continuent ;
   - une connexion réussie remet à zéro les échecs de l'IP et de l'e-mail ;
-  - en production, Cloudflare remplace tout `CF-Connecting-IP` envoyé par le client ; en local, `wrangler dev` le laisse passer (les e2e s'en servent pour isoler leurs tests).
+  - en production, le serveur remplace tout `CF-Connecting-IP` envoyé par le client par l'adresse de la connexion ; en HTTP local, il le laisse passer (les e2e s'en servent pour isoler leurs tests).
 - **Autres limites** (`auth_attempts`, purgées après 24 h) : 5 échecs par e-mail en 15 minutes, toutes IP confondues ; 5 inscriptions par IP et par heure. Au-delà : `429 too_many_attempts`.
 - **Administration** :
   - administrateurs = e-mails de `ADMIN_EMAILS` (séparés par des virgules, sans casse) ; routes `/api/admin/*` (sinon `403 forbidden`) ;
@@ -376,11 +375,11 @@ Secrets : `AUTH_SECRET` (obligatoire : signature des captchas), `GEOAPIFY_API_KE
 
 - **Desktop et tablette uniquement** (largeurs de 768 px et plus, mise au point à 1280 px), thème clair uniquement. Pas d'adaptation téléphone à prévoir : une application mobile distincte viendra plus tard (les règles « petit écran » existantes, ≤ 640 px, évitent seulement le débordement).
 - Interface en français.
-- Le fallback SPA ne se comporte comme en production qu'en build : les e2e tournent sur le build servi par `wrangler dev`.
+- Le fallback SPA ne se comporte comme en production qu'en build : les e2e tournent sur le build servi par le serveur Node.js.
 
 ## 8. Décisions d'architecture
 
-- **Une seule origine** pour le front et l'API (le Worker relaie `/api/*` vers le serveur) : même origine, cookie de session `__Host-`, pas de CORS.
+- **Une seule origine** pour le front et l'API (servis par le même serveur Node.js) : même origine, cookie de session `__Host-`, pas de CORS.
 - **SvelteKit 3** (au lieu de la 2 prévue dans le plan) : version stable depuis octobre 2026, exigée par `adapter-static` 4.
 - **TypeScript 6** : `typescript-eslint` n'accepte pas encore TS 7.
 - **Vitest 4** : exigé par `@cloudflare/vitest-plugin`.
@@ -423,8 +422,8 @@ Secrets : `AUTH_SECRET` (obligatoire : signature des captchas), `GEOAPIFY_API_KE
 
 ## 9. Limites connues et reste à faire
 
-- **Serveur à la maison** (08/12/2026) : le site est indisponible (`503`) quand le serveur est éteint. Les limites de CPU du Worker gratuit citées dans ce document ne s'appliquent plus à l'API de production. Workers VPC est en bêta (gratuit pendant la bêta). L'ancienne base D1 de production a été supprimée le même jour. La ligne « Déploiement » ci-dessous décrit l'état d'avant.
-- **Déploiement** : Worker sur https://mytrips.dev-workshop-net.workers.dev, URL Preview désactivées. **Authentification maison en production depuis le 16/11/2026** (version `755e0b45`) : secrets `AUTH_SECRET` et `ADMIN_EMAILS`, migration `0007` appliquée, application Access supprimée ainsi que les secrets `ACCESS_*`. Seule l'authentification de l'application protège `/api` : vérifié de l'extérieur (`401` sans session, `403 bad_origin` sans `Origin`). Non vérifiés en production : attributs du cookie (vérifiés en e2e) et consommation CPU réelle.
+- **Serveur à la maison** (08/12/2026) : le site ne s'ouvre pas quand le serveur est éteint, ni hors du réseau local et du VPN ; un voyage partagé aussi. WebMCP ne marche plus à la nouvelle adresse (jeton d'origin trial lié à l'ancienne). Les limites de CPU du Worker gratuit citées dans ce document ne s'appliquent plus à l'API de production. L'ancienne base D1 de production a été supprimée le même jour. La ligne « Déploiement » ci-dessous décrit l'état d'avant.
+- **Déploiement** (historique, jusqu'au 08/12/2026) : Worker sur https://mytrips.dev-workshop-net.workers.dev, URL Preview désactivées. **Authentification maison en production depuis le 16/11/2026** (version `755e0b45`) : secrets `AUTH_SECRET` et `ADMIN_EMAILS`, migration `0007` appliquée, application Access supprimée ainsi que les secrets `ACCESS_*`. Seule l'authentification de l'application protège `/api` : vérifié de l'extérieur (`401` sans session, `403 bad_origin` sans `Origin`). Non vérifiés en production : attributs du cookie (vérifiés en e2e) et consommation CPU réelle.
 - **Authentification** :
   - hachage limité par les 10 ms de CPU du Worker gratuit (5000 répétitions PBKDF2, bien moins que les recommandations actuelles) ; format prêt à être renforcé ;
   - deux calculs PBKDF2 dans une même requête (environ 12 ms mesurés en local) pour le changement de mot de passe (vérification puis nouvelle empreinte) et pour le renforcement d'une ancienne empreinte à la connexion : au-dessus de la limite nominale, non vérifié en production ;

@@ -8,7 +8,7 @@ export default defineConfig({
     // Configuration SvelteKit 3 (remplace svelte.config.js). Pas de PWA ni de service worker
     // (retirés le 02/12/2026) : `static/sw.js` désinscrit celui des anciennes versions.
     sveltekit({
-      // SPA : toutes les routes inconnues retombent sur index.html, servi par le Worker.
+      // SPA : toutes les routes inconnues retombent sur index.html, servi par le serveur.
       adapter: adapter({ fallback: 'index.html' }),
       serviceWorker: { register: false },
     }),

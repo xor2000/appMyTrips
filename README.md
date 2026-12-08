@@ -1,7 +1,7 @@
 # MyTrips
 
 Application web **desktop** pour organiser un voyage : liste des voyages, timeline des
-étapes par jour, trajets entre étapes et carte. Front SvelteKit sur Cloudflare, API Hono sur Node.js et SQLite.
+étapes par jour, trajets entre étapes et carte. Front SvelteKit et API Hono servis par Node.js, données dans SQLite.
 
 Feuille de route : épique [#1](https://github.com/xor2000/appMyTrips/issues/1) (lots 0 à 7).
 Spécification : [docs/specification.md](docs/specification.md).
@@ -63,7 +63,7 @@ pnpm --filter @mytrips/api exec wrangler dev --port 8797
 MYTRIPS_API_URL=http://localhost:8797 pnpm --filter @mytrips/web dev
 ```
 
-Pour tester le site tel qu'en production (fallback SPA), servir le build par le Worker :
+Pour essayer le build (fallback SPA), le servir par le Worker local :
 
 ```bash
 pnpm build
@@ -72,16 +72,16 @@ pnpm --filter @mytrips/api exec wrangler dev
 
 ## Scripts
 
-| Commande          | Rôle                                                                                       |
-| ----------------- | ------------------------------------------------------------------------------------------ |
-| `pnpm dev`        | Front Vite + Worker local                                                                  |
-| `pnpm build`      | Build de production du front (`apps/web/build`, servi par le Worker)                       |
-| `pnpm test`       | Tests unitaires (Vitest) de `packages/core`, `apps/api` et `apps/web`                      |
-| `pnpm test:e2e`   | Tests end-to-end (Playwright) à travers le relais et l'API Node.js                         |
-| `pnpm lint`       | ESLint + vérification Prettier                                                             |
-| `pnpm format`     | Formatage Prettier                                                                         |
-| `pnpm typecheck`  | TypeScript (tsc, svelte-check) sur tout le monorepo                                        |
-| `pnpm run deploy` | Build puis déploiement du front et du relais (`pnpm deploy` seul est une commande de pnpm) |
+| Commande          | Rôle                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------- |
+| `pnpm dev`        | Front Vite + Worker local                                                           |
+| `pnpm build`      | Build de production du front (`apps/web/build`)                                     |
+| `pnpm test`       | Tests unitaires (Vitest) de `packages/core`, `apps/api` et `apps/web`               |
+| `pnpm test:e2e`   | Tests end-to-end (Playwright) contre le serveur Node.js                             |
+| `pnpm lint`       | ESLint + vérification Prettier                                                      |
+| `pnpm format`     | Formatage Prettier                                                                  |
+| `pnpm typecheck`  | TypeScript (tsc, svelte-check) sur tout le monorepo                                 |
+| `pnpm run deploy` | Build puis déploiement sur le serveur (`pnpm deploy` seul est une commande de pnpm) |
 
 Avant le premier `pnpm test:e2e` : `pnpm exec playwright install chromium`.
 
@@ -89,7 +89,7 @@ Avant le premier `pnpm test:e2e` : `pnpm exec playwright install chromium`.
 
 ```
 apps/web       SvelteKit 3 (SPA, adapter-static)
-apps/api       API Hono : serveur Node.js (production), Worker local, relais Cloudflare
+apps/api       API Hono : serveur Node.js (production), Worker local
 packages/core  Logique métier partagée (schémas Zod, plus tard horaires, GPX…)
 e2e            Tests Playwright
 docs           Spécification et journal des tâches (docs/tasks)
@@ -97,15 +97,9 @@ docs           Spécification et journal des tâches (docs/tasks)
 
 ## Déploiement
 
-Le Worker `mytrips` (https://mytrips.dev-workshop-net.workers.dev) sert le front et relaie `/api/*`, par un tunnel
-Cloudflare, vers l'API Node.js et sa base SQLite hébergées à la maison. Déploiement, secrets, sauvegardes, commandes de
+Front, API et données tournent sur un serveur à la maison, joignable du réseau local et du VPN seulement. Installation,
+déploiement (`pnpm run deploy`, et non `pnpm deploy`, commande intégrée de pnpm), certificat, sauvegardes, commandes de
 secours et retour arrière : [deploy/README.md](deploy/README.md).
-
-- `pnpm run deploy:api` : API du serveur (migrations comprises) ;
-- `pnpm run deploy` : front et relais (et non `pnpm deploy`, commande intégrée de pnpm).
-
-Ne pas activer Cloudflare Access sur le Worker : il bloquerait les liens d'invitation et de réinitialisation pour les
-personnes sans compte Cloudflare.
 
 En local, `pnpm --filter @mytrips/api run reset-link <email> --local` et `unban-ip <ip> --local` agissent sur la base de
 développement.

@@ -18,13 +18,14 @@ const file = process.env.DB_FILE;
 if (!file) throw new Error('DB_FILE manquant (chemin de la base SQLite)');
 
 if (command === 'reset-link' && argument) {
+  const origin = process.env.PUBLIC_URL;
+  if (!origin) throw new Error('PUBLIC_URL manquant (adresse du site)');
   const token = randomBytes(32).toString('base64url');
   const sql = await resetLinkSql(argument, token, new Date());
   if (openDatabase(file).prepare(sql).all().length !== 1) {
     console.error(`Aucun compte pour ${argument} (rien n'a été créé).`);
     process.exit(1);
   }
-  const origin = process.env.PUBLIC_URL ?? 'https://mytrips.dev-workshop-net.workers.dev';
   console.log(
     `Lien de réinitialisation (24 h, usage unique) :\n${origin}/reinitialisation/${token}`,
   );

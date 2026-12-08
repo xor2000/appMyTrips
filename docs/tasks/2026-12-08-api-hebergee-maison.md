@@ -33,7 +33,8 @@ l'API par un tunnel Cloudflare. R2 n'était pas utilisé.
   conflit de version, géocodage, itinéraire, IP réelle enregistrée malgré un en-tête usurpé, `503` API ou tunnel arrêté.
 - Bascule : API en maintenance, export, import, nombres de lignes et tailles identiques à D1. Retour de l'API 19 s après
   la fin du redémarrage de la VM.
-- Connexion d'un vrai compte en production confirmée par l'utilisateur.
+- Site ouvert en production par l'utilisateur avec une session d'avant la bascule ; aucune nouvelle connexion par mot de
+  passe constatée ce jour-là.
 - Non vérifié : découverte de lieux (Overpass saturé ce jour-là) ; retour à D1.
 - Après validation : base D1 de production et anciens secrets du Worker supprimés, export contrôlé et gardé hors du dépôt.
 
