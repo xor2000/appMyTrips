@@ -43,11 +43,26 @@ la sauvegarde sous le nom `mytrips.db` (propriétaire `mytrips`, mode 600), red�
 
 ## Déployer
 
-`MYTRIPS_SSH` contient les arguments de `ssh` jusqu'au serveur.
+`MYTRIPS_SSH` contient les arguments de `ssh` jusqu'au serveur. Le serveur est sur un réseau interne de l'hôte Proxmox :
+on le joint en rebondissant par cet hôte. Le plus simple est une entrée de `~/.ssh/config` (`$HOME\.ssh\config` sous
+Windows) :
+
+```
+Host mytrips
+    HostName <adresse interne du serveur>
+    User <utilisateur>
+    ProxyJump <entrée ssh de l'hôte Proxmox>
+```
+
+Sans `IdentityFile` ni `IdentitiesOnly` : la clé du serveur est dans l'agent ssh de Windows. Puis, une fois pour toutes
+(nouvelle fenêtre PowerShell ensuite) :
 
 ```powershell
-$env:MYTRIPS_SSH = '-J <hôte> <utilisateur>@<adresse>'
+[Environment]::SetEnvironmentVariable('MYTRIPS_SSH', 'mytrips', 'User')
 ```
+
+Sans entrée dans la configuration : `$env:MYTRIPS_SSH = '-J <hôte> <utilisateur>@<adresse>'`, pour la fenêtre en cours
+seulement. Adresse interne du serveur, depuis l'hôte Proxmox : `qm guest cmd <VMID> network-get-interfaces`.
 
 ```powershell
 pnpm run deploy

@@ -44,7 +44,11 @@ Retirer tout le suivi des visites (Umami) et des erreurs (Bugsink) : les deux se
 Auto-revue du diff : retour exact à l'état d'avant `be015af` pour `handler.ts`, `server.ts` et `+layout.svelte`. Revue
 indépendante sautée : retrait sans logique nouvelle.
 
+## Mise en production
+
+Fusionné le 20/12/2026 (PR #97) et déployé le même jour : service `mytrips` actif après redémarrage. Aucune des
+variables `UMAMI_URL`, `UMAMI_WEBSITE_ID` et `SENTRY_DSN` n'était présente dans `/srv/mytrips/config/env`.
+
 ## Reste à faire
 
-- Sur le serveur : retirer `UMAMI_URL`, `UMAMI_WEBSITE_ID` et `SENTRY_DSN` de `/srv/mytrips/config/env`, puis
-  redéployer (`pnpm run deploy`).
+Rien.
