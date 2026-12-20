@@ -67,6 +67,17 @@ describe('API', () => {
     expect((await post(`https://${HOST}`)).status).toBe(400);
   });
 
+  it('n’a plus de route publique de suivi (Umami et Bugsink retirés)', async () => {
+    for (const path of ['view', 'error']) {
+      const res = await send(`/api/monitoring/${path}`, {
+        method: 'POST',
+        headers: { origin: `https://${HOST}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ route: '/', name: 'Error', message: 'x' }),
+      });
+      expect(res.status).toBe(401);
+    }
+  });
+
   it('refuse un autre hôte que celui du site', async () => {
     for (const url of ['/', '/api/health']) {
       expect((await send(url, { headers: { host: 'pirate.example.test' } })).status).toBe(421);
